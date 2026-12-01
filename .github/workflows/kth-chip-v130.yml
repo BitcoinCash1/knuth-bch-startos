@@ -20,18 +20,6 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - name: pr1-bip34
-            repo: CyberAshven/kth
-            ref: fix/chip-2025-03-bip34-gate
-            targets: kth_domain_test kth_blockchain_test
-            suites: kth_domain_test kth_blockchain_test
-            focus_tag: '[coinbase_shape_schedule]'
-          - name: pr2-parking
-            repo: CyberAshven/kth
-            ref: fix/chip-2025-03-parking-v130
-            targets: kth_blockchain_test
-            suites: kth_blockchain_test
-            focus_tag: '[parking]'
           - name: pr3-ftl
             repo: CyberAshven/kth
             ref: feat/chip-2025-03-ftl
