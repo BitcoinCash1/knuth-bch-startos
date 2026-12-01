@@ -1,0 +1,209 @@
+name: kth CHIP-2025-03 v1.3.0 PR verification
+
+# TEST ONLY branch, never merged. Builds and runs the full Catch2 test suites
+# touched by each of the four CHIP-2025-03 v1.3.0 PR branches on CyberAshven/kth
+# using kth's own GCC 16 toolchain and the cached Conan/ccache layers.
+on:
+  push:
+    branches: [e2e/chip-2025-03-v130]
+    paths:
+      - .github/workflows/kth-chip-v130.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  packages: read
+
+jobs:
+  row:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: pr1-bip34
+            repo: CyberAshven/kth
+            ref: fix/chip-2025-03-bip34-gate
+            targets: kth_domain_test kth_blockchain_test
+            suites: kth_domain_test kth_blockchain_test
+            focus_tag: '[coinbase_shape_schedule]'
+          - name: pr2-parking
+            repo: CyberAshven/kth
+            ref: fix/chip-2025-03-parking-v130
+            targets: kth_blockchain_test
+            suites: kth_blockchain_test
+            focus_tag: '[parking]'
+          - name: pr3-ftl
+            repo: CyberAshven/kth
+            ref: feat/chip-2025-03-ftl
+            targets: kth_domain_test kth_blockchain_test kth_node_test
+            suites: kth_domain_test kth_blockchain_test kth_node_test
+            focus_tag: '[ftl]'
+          - name: pr4-pruning
+            repo: CyberAshven/kth
+            ref: feat/chip-2025-03-network-limited-ticks
+            targets: kth_blockchain_test kth_node_test
+            suites: kth_blockchain_test kth_node_test
+            focus_tag: '[prune]'
+    name: kth ${{ matrix.name }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    env:
+      HUB_IMAGE: kthnode/gcc16-ubuntu24.04@sha256:cde0d8a8b911ba290e4019fa4fac81723c7cae93cd864e509fd93a7c05d25dfe
+      GCC: '16'
+      CI_DEPS: ghcr.io/bitcoincash1/knuth-ci-deps
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Make room for the build
+        run: sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
+        shell: bash
+      - name: Log in to GHCR
+        continue-on-error: true
+        uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Pick the toolchain image
+        run: |
+          COPY="$CI_DEPS:toolchain-gcc$GCC"
+          IMAGE="$HUB_IMAGE"
+          if docker pull --quiet --platform linux/amd64 "$COPY" \
+            && [ "$(docker inspect --format '{{ index .Config.Labels "org.opencontainers.image.base.digest" }}' "$COPY")" = "${HUB_IMAGE#*@}" ]; then
+            IMAGE="$COPY"
+          else
+            echo "no copy of $HUB_IMAGE in $CI_DEPS; using Docker Hub's"
+            docker rmi "$COPY" >/dev/null 2>&1 || true
+          fi
+          echo "toolchain image: $IMAGE"
+          echo "IMAGE=$IMAGE" >> "$GITHUB_ENV"
+        shell: bash
+      - name: Fetch kth ${{ matrix.repo }} ${{ matrix.ref }}
+        run: |
+          git init --quiet kth-src
+          git -C kth-src fetch --quiet --depth 1 "https://github.com/${{ matrix.repo }}.git" "${{ matrix.ref }}"
+          git -C kth-src checkout --quiet FETCH_HEAD
+          git -C kth-src log -1 --format='%H %s' | tee kth-commit.txt
+        shell: bash
+      - name: Fetch the kept Conan packages
+        run: |
+          mkdir -p conan2
+          if HASH=$(cat kth-src/conan.lock kth-src/conanfile.py | sha256sum | cut -d' ' -f1); then
+            REF="$CI_DEPS:conan-gcc$GCC-$HASH"
+            if docker pull --quiet "$REF" && id=$(docker create "$REF" /x); then
+              docker cp "$id:/kth-conan.tgz" conan2/kth-conan.tgz || rm -f conan2/kth-conan.tgz
+              docker rm "$id" >/dev/null || true
+            fi
+            docker rmi "$REF" >/dev/null 2>&1 || true
+          fi
+          if [ -f conan2/kth-conan.tgz ]; then
+            echo "Conan packages from $REF"
+          else
+            echo "no kept Conan packages for this lock file; using the actions cache and the registry"
+          fi
+        shell: bash
+      - name: Restore the Conan packages
+        id: restore-conan
+        uses: actions/cache/restore@v6
+        with:
+          path: conan2
+          key: kth-conan2v2-gcc${{ env.GCC }}-${{ hashFiles('kth-src/conan.lock', 'kth-src/conanfile.py') }}
+          restore-keys: |
+            kth-conan2v2-gcc${{ env.GCC }}-
+      - name: Restore the compiler cache
+        uses: actions/cache/restore@v6
+        with:
+          path: ccache
+          key: kth-chip130-ccache-${{ matrix.name }}-${{ github.run_id }}
+          restore-keys: |
+            kth-chip130-ccache-${{ matrix.name }}-
+            kth-chip130-ccache-
+            kth-ccache-gcc16-
+            kth-mts-ccache-after-
+      - name: Build ${{ matrix.targets }} in the kth toolchain
+        run: |
+          mkdir -p ccache conan2
+          docker run --rm --platform linux/amd64 -v "$PWD/kth-src:/src" -v "$PWD/ccache:/ccache" \
+            -v "$PWD/conan2:/root/.conan2" -w /src \
+            -e TARGETS="${{ matrix.targets }}" -e CCACHE_DIR=/ccache -e CCACHE_MAXSIZE=4G -e CCACHE_BASEDIR=/src \
+            -e CCACHE_SLOPPINESS=include_file_mtime,include_file_ctime,time_macros "$IMAGE" \
+            bash -euo pipefail -c '
+              LAUNCH=""
+              if command -v ccache >/dev/null || (apt-get update -qq && apt-get install -y -qq ccache >/dev/null); then
+                LAUNCH="-DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache"
+                ccache -z
+              fi
+              pip install --no-cache-dir --upgrade "conan>=2.25,<3" "kthbuild>=4,<5"
+              conan profile detect --force
+              printf "core.net.http:max_retries=8\ncore.net.http:timeout=60\n" >> "$(conan config home)/global.conf"
+              conan remote add kth https://packages.kth.cash/api/ --force
+              if [ -f /root/.conan2/kth-conan.tgz ]; then
+                conan cache restore /root/.conan2/kth-conan.tgz >/dev/null \
+                  || echo "restoring the kept Conan packages failed; conan install uses the registry"
+                rm -f /root/.conan2/kth-conan.tgz
+              fi
+              RPC=True
+              if grep -q -F "\"rpc\": [\"jsonrpc\"" conanfile.py; then RPC=jsonrpc; fi
+              time conan install conanfile.py --version 1.8.1 -of build --build=missing \
+                -o currency=BCH -o rpc=$RPC -o tests=True \
+                -o "utxoz/*:with_tests=False" -o "utxoz/*:with_benchmarks=False" \
+                -o "utxoz/*:with_large_benchmarks=False" \
+                -s compiler.cppstd=23 -s build_type=Release
+              cmake --preset conan-release -DGLOBAL_BUILD=ON -DENABLE_TEST=ON -DCMAKE_BUILD_TYPE=Release $LAUNCH
+              KEEP="-k"
+              if grep -qs "^CMAKE_GENERATOR:INTERNAL=Ninja" $(find build -name CMakeCache.txt | head -1); then KEEP="-k 0"; fi
+              time cmake --build --preset conan-release -j"$(nproc)" --target $TARGETS -- $KEEP
+              if [ -n "$LAUNCH" ]; then ccache -s; fi
+              conan cache clean "*" --source --build --download --temp || true
+              chmod -R a+rwX /ccache /root/.conan2
+            '
+        shell: bash
+      - name: Save the Conan packages
+        if: success() && steps.restore-conan.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v6
+        with:
+          path: conan2
+          key: kth-conan2v2-gcc${{ env.GCC }}-${{ hashFiles('kth-src/conan.lock', 'kth-src/conanfile.py') }}
+      - name: Save the compiler cache
+        if: always()
+        uses: actions/cache/save@v6
+        with:
+          path: ccache
+          key: kth-chip130-ccache-${{ matrix.name }}-${{ github.run_id }}
+      - name: Run ${{ matrix.suites }}
+        if: matrix.suites
+        run: |
+          touch test-status.txt
+          for SUITE in ${{ matrix.suites }}; do
+            TEST=$(find kth-src/build -name "$SUITE" -type f -perm -u+x | head -1)
+            echo "test binary: $TEST"
+            if [ -z "$TEST" ]; then echo "$SUITE exit 127" | tee -a test-status.txt; continue; fi
+            set +e
+            docker run --rm --platform linux/amd64 -v "$PWD/kth-src:/src" -w "/src/$(dirname "${TEST#kth-src/}")" "$IMAGE" \
+              bash -c "timeout --kill-after=30 1800 ./$SUITE --reporter compact" > "$SUITE.log" 2>&1
+            rc=$?
+            set -e
+            tail -n 30 "$SUITE.log"
+            grep -n "failed:" "$SUITE.log" | head -40 || true
+            docker run --rm --platform linux/amd64 -v "$PWD/kth-src:/src" -w "/src/$(dirname "${TEST#kth-src/}")" "$IMAGE" \
+              bash -c "./$SUITE '${{ matrix.focus_tag }}' --reporter compact" > "$SUITE-focus.log" 2>&1 || true
+            tail -n 10 "$SUITE-focus.log"
+            echo "$SUITE exit $rc" | tee -a test-status.txt
+          done
+        shell: bash
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: kth-chip-v130-${{ matrix.name }}
+          path: |
+            kth-commit.txt
+            test-status.txt
+            kth_*_test*.log
+          if-no-files-found: ignore
+      - name: Fail when a kth test suite failed
+        if: always() && matrix.suites
+        run: |
+          cat test-status.txt
+          ! grep -v ' exit 0$' test-status.txt
+        shell: bash
