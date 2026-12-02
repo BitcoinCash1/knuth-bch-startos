@@ -9,8 +9,9 @@ name: kth rows from #773, build, tests and client checks
 # check of its row. It runs when this file changes, or by hand.
 on:
   push:
-    # k-nuth/kth master 53ec7760 merged into #808 (test/m1126-808 on the fork),
-    # with the Conan options it needs: every push of this file on this branch.
+    # #808 split in two (k-nuth/kth master 3602bc73): the overlay addresses
+    # (test/m1202-overlay) and the SAM client on top (test/m1126-808), with the
+    # Conan options each needs: every push of this file on this branch.
     branches: [e2e/m1126-stack]
     paths: [.github/workflows/kth-rows.yml]
   workflow_dispatch:
@@ -25,29 +26,11 @@ jobs:
       fail-fast: false
       matrix:
         include:
-        # #808 (I2P through SAM) with master 53ec7760 merged in and I2P made
-        # the optional feature `i2p`: every suite with i2p and socks5 on, the
-        # I2P end-to-end row (BCHN over i2pd, a second kth inbound over I2P),
-        # the SOCKS5 relay row, the default build, and master as the baseline.
-          - name: m808-i2p
-            branch: test/m1126-808
-            gcc: '16'
-            options: -o i2p=True -o socks5=True
-            targets: kth_network_i2p_test kth_node_i2p_test kth_network_socks5_test kth_node_socks5_test kth_blockchain_vmlimits_test kth_p2p_close_test kth_ws_config_test
-            suites: kth_network_i2p_test kth_node_i2p_test kth_network_socks5_test kth_node_socks5_test kth_blockchain_vmlimits_test kth_p2p_close_test kth_ws_config_test
-            domain: true
-            blockchain: true
-            network: true
-            infrastructure: true
-            capi: true
-            i2p: true
-          - name: m808-proxy
-            branch: test/m1126-808
-            gcc: '16'
-            options: -o i2p=True -o socks5=True
-            proxy: true
-          - name: m808-default
-            branch: test/m1126-808
+        # The overlay addresses alone, on master 3602bc73: every suite in the
+        # default build, and with socks5 the onion end-to-end row (kth's only
+        # peer is an onion name, dialled through the relay by name).
+          - name: ov-default
+            branch: test/m1202-overlay
             gcc: '16'
             targets: kth_blockchain_vmlimits_test kth_p2p_close_test kth_ws_config_test
             suites: kth_blockchain_vmlimits_test kth_p2p_close_test kth_ws_config_test
@@ -56,17 +39,14 @@ jobs:
             network: true
             infrastructure: true
             capi: true
-          - name: master-53ec7760
-            branch: test/m1126-master
+          - name: ov-socks5
+            branch: test/m1202-overlay
             gcc: '16'
             options: -o socks5=True
-            targets: kth_network_socks5_test kth_node_socks5_test kth_blockchain_vmlimits_test kth_p2p_close_test kth_ws_config_test
-            suites: kth_network_socks5_test kth_node_socks5_test kth_blockchain_vmlimits_test kth_p2p_close_test kth_ws_config_test
-            domain: true
-            blockchain: true
+            targets: kth_network_socks5_test kth_node_socks5_test
+            suites: kth_network_socks5_test kth_node_socks5_test
             network: true
-            infrastructure: true
-            capi: true
+            onion: true
     name: kth ${{ matrix.name }}
     runs-on: ubuntu-latest
     timeout-minutes: 330
@@ -444,6 +424,7 @@ jobs:
           KTH_SV2_MINING: ${{ matrix.sv2_mining && '1' || '0' }}
           KTH_LONGPOLL: ${{ matrix.longpoll && '1' || '0' }}
           KTH_PROXY: ${{ matrix.proxy && '1' || '0' }}
+          KTH_ONION: ${{ matrix.onion && '1' || '0' }}
           KTH_SHV: ${{ matrix.shv && '1' || '0' }}
           KTH_FILTERS: ${{ matrix.filters && '1' || '0' }}
           KTH_BLOOM: ${{ matrix.bloom && '1' || '0' }}

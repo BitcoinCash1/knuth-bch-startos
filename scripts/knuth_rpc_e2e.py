@@ -45,6 +45,23 @@ SV2_PORT = 18442
 # through the relay below, which records what it was asked to connect to.
 PROXY = os.environ.get("KTH_PROXY") == "1"
 PROXY_PORT = 19050
+# KTH_ONION=1 (Tor v3 peers kept by their onion address): kth's only peer is an
+# onion name, dialled through the relay below as a domain-name CONNECT; the
+# relay, standing in for Tor, carries that name to BCHN. Implies KTH_PROXY.
+ONION = os.environ.get("KTH_ONION") == "1"
+PROXY = PROXY or ONION
+
+
+def onion_v3(public_key: bytes) -> str:
+    """A Tor v3 onion name (rend-spec-v3): base32 of the key, a two-byte
+    SHA3-256 checksum and version 3. Python's own SHA3 here, so kth's checksum
+    is checked against an implementation that is not its own."""
+    version = b"\x03"
+    checksum = hashlib.sha3_256(b".onion checksum" + public_key + version).digest()[:2]
+    return base64.b32encode(public_key + checksum + version).decode().lower() + ".onion"
+
+
+ONION_ADDRESS = onion_v3(bytes(range(32)))
 # Branches with SHV set KTH_SHV=1: kth keeps its MMR index and takes inbound P2P
 # connections, so the light client below can ask it for proofs.
 SHV = os.environ.get("KTH_SHV") == "1"
@@ -211,6 +228,7 @@ def start_kth() -> None:
                     *(["--node.bloom_filters", "true"] if BLOOM else []),
                     "--net.outbound_connections", "1",
                     "--net.peer", (f"{BCHN_I2P.address}:0" if I2P
+                                   else f"{ONION_ADDRESS}:18444" if ONION
                                    else f"127.0.0.1:{STALL_PORT if STALL else 18444}"),
                     "--rpc.enabled", "true", "--rpc.bind", "127.0.0.1", "--rpc.port", "19332",
                     "--rpc.user", "e2e", "--rpc.password", "e2e",
@@ -282,7 +300,9 @@ class Socks5Relay:
                 host = socket.inet_ntop(socket.AF_INET6, self._read(client, 16))
             port = struct.unpack(">H", self._read(client, 2))[0]
             record.update({"command": command, "address_type": kind, "host": host, "port": port})
-            upstream = socket.create_connection((host, port), timeout=10)
+            # Standing in for Tor: the one onion name kth is given leads to BCHN.
+            target = ("127.0.0.1", port) if ONION and host == ONION_ADDRESS else (host, port)
+            upstream = socket.create_connection(target, timeout=10)
             upstream.settimeout(None)
             record["relay_port"] = upstream.getsockname()[1]
             client.sendall(b"\x05\x00\x00\x01\x00\x00\x00\x00\x00\x00")
@@ -2137,6 +2157,34 @@ def pr803_outbound_proxy(s: dict) -> None:
         ok, seen)
 
 
+def onion_peer(s: dict) -> None:
+    """kth's only peer is an onion name. kth sends it to the proxy as a
+    domain-name CONNECT (never resolving or dialling it), syncs BCHN's chain
+    through it, and knows the peer by its onion address."""
+    client = "node operators with onion peers (outbound SOCKS5)"
+    if not ONION or RELAY is None:
+        return
+    with RELAY.lock:
+        requests = list(RELAY.requests)
+    to_onion = [r for r in requests if r.get("host") == ONION_ADDRESS and "error" not in r]
+    relay_ports = {r.get("relay_port") for r in to_onion}
+    peers = call(BCHN, "getpeerinfo")[0] or []
+    kth_peers = [p for p in peers if "knuth" in p.get("subver", "").lower()]
+    via_relay = [p for p in kth_peers if int(p.get("addr", ":0").rsplit(":", 1)[1]) in relay_ports]
+    seen = {"onion address": ONION_ADDRESS,
+            "requests": [{k: r.get(k) for k in ("host", "port", "address_type", "relay_port", "error")}
+                         for r in requests],
+            "domain-name CONNECTs for it": sum(1 for r in to_onion if r.get("address_type") == 3),
+            "BCHN's kth peers": [p.get("addr") for p in kth_peers],
+            "kth synced": RESULTS["setup"].get("kth_synced_bchn_chain"),
+            "kth's peer events": kth_log_lines("kth", rf"CONNECTED: {re.escape(ONION_ADDRESS)}:18444", 4)}
+    ok = (bool(to_onion) and seen["domain-name CONNECTs for it"] == len(to_onion)
+          and bool(kth_peers) and len(via_relay) == len(kth_peers)
+          and bool(seen["kth synced"]) and bool(seen["kth's peer events"]))
+    row(808, client, "kth dials an onion peer through the proxy by name, syncs from it and knows it by its onion address",
+        ok, seen)
+
+
 REGTEST_MAGIC = bytes.fromhex("dab5bffa")
 NODE_SHV = 1 << 9
 SHV_TO_ROOT = 1 << 0
@@ -2743,7 +2791,7 @@ def rows(s: dict) -> None:
                   row12_block_reads, row13_gettxout, row14_getnetworkinfo, row15_help, row16_confirmations,
                   row18_estimatefee, row19_networkhashps, row20_getchaintips, row5_merkle, row4_getblocktemplate,
                   row1_accept_found_block, row2_found_block_reaches_peers, row3_submitblock,
-                  row21_template_provider, row23_template_flow, row22_noise, pr803_outbound_proxy,
+                  row21_template_provider, row23_template_flow, row22_noise, pr803_outbound_proxy, onion_peer,
                   shv_light_client, compact_filter_light_client, neutrino_wallet_client,
                   script_filter_light_client, explorer_p2p_client, vault_wallet_filters, rpa_wallet_filters,
                   wallet_from_peers, node_wallet_from_chain, token_identity_wallet,
