@@ -26,37 +26,20 @@ jobs:
       fail-fast: false
       matrix:
         include:
-        # The SAM client on the overlay addresses (test/m1126-808 = the join
-        # merge 0fde90b7): every suite with i2p and socks5, the I2P end-to-end
-        # row through i2pd, the onion row through the relay in the same build,
-        # and the default build.
-          - name: m808-i2p
-            branch: test/m1126-808
+        # TEST ONLY, for an issue: on master 3602bc73, a peer that sends eleven
+        # addr messages unasked, then a ping; and the reply to getaddr. Before
+        # (master) and after (the mailbox send that drops, and the stored
+        # services and time in the reply). The node suite runs those cases only.
+          - name: addr-before
+            branch: test/m1202-addr-repro
             gcc: '16'
-            options: -o i2p=True -o socks5=True
-            targets: kth_network_i2p_test kth_node_i2p_test kth_network_socks5_test kth_node_socks5_test kth_blockchain_vmlimits_test kth_p2p_close_test kth_ws_config_test
-            suites: kth_network_i2p_test kth_node_i2p_test kth_network_socks5_test kth_node_socks5_test kth_blockchain_vmlimits_test kth_p2p_close_test kth_ws_config_test
-            domain: true
-            blockchain: true
-            network: true
-            infrastructure: true
-            capi: true
-            i2p: true
-          - name: m808-proxy
-            branch: test/m1126-808
+            node_filter: "'[addr-reproduction]'"
+            e2e: false
+          - name: addr-after
+            branch: test/m1202-addr-repro-after
             gcc: '16'
-            options: -o i2p=True -o socks5=True
-            onion: true
-          - name: m808-default
-            branch: test/m1126-808
-            gcc: '16'
-            targets: kth_blockchain_vmlimits_test kth_p2p_close_test kth_ws_config_test
-            suites: kth_blockchain_vmlimits_test kth_p2p_close_test kth_ws_config_test
-            domain: true
-            blockchain: true
-            network: true
-            infrastructure: true
-            capi: true
+            node_filter: "'[addr-reproduction]'"
+            e2e: false
     name: kth ${{ matrix.name }}
     runs-on: ubuntu-latest
     timeout-minutes: 330
@@ -220,7 +203,7 @@ jobs:
           echo "test binary: $TEST"
           set +e
           docker run --rm --platform linux/amd64 -v "$PWD/kth-src:/src" -w "/src/$(dirname "${TEST#kth-src/}")" "$IMAGE" \
-            bash -c "timeout --kill-after=30 1200 ./kth_node_test --reporter compact" > node-tests.log 2>&1
+            bash -c "timeout --kill-after=30 1200 ./kth_node_test --reporter compact ${{ matrix.node_filter }}" > node-tests.log 2>&1
           rc=$?
           tail -n 40 node-tests.log
           # The failed assertions themselves, so they read in the job log.
