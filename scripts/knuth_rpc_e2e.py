@@ -2096,7 +2096,8 @@ def row22_noise(s: dict) -> None:
         seen["silent after the handshake"] = json.loads(out.stdout.strip() or "{}")
     except (subprocess.TimeoutExpired, ValueError) as error:
         seen["silent after the handshake"] = {"error": f"{type(error).__name__}: {error}"}
-    seen["start with an unusable authority key"] = refused_start()
+    seen["start with a malformed authority key"] = refused_start("parser")
+    seen["start with a key file others can read"] = refused_start("file")
     try:
         # Shorter than the 64-byte first flight: kth waits for the rest until
         # its 30-second setup timeout, then closes.
@@ -2113,7 +2114,8 @@ def row22_noise(s: dict) -> None:
     bridge, other = seen["bridge"], seen["probe pinned to another authority"]
     short, long = seen.get("plaintext setup", {}), seen.get("plaintext setup sent twice", {})
     silent = seen["silent after the handshake"].get("held", {})
-    refused = seen["start with an unusable authority key"]
+    by_parser = seen["start with a malformed authority key"]
+    by_file = seen["start with a key file others can read"]
     ok = (NOISE_KEYS.get("printed by kth") is not None
           and NOISE_KEYS.get("printed by kth") == NOISE_KEYS.get("key-utils, from the secret file")
           and bridge["handshakes ok"] >= 3 and not bridge["handshakes failed"]
@@ -2124,37 +2126,56 @@ def row22_noise(s: dict) -> None:
           and long.get("bytes") == 234 and long.get("closed") and long.get("seconds", 99) < 5
           and silent.get("closed") is True and not silent.get("sent_bytes")
           and 28 <= silent.get("seconds", 0) <= 40
-          and refused.get("exit") not in (None, 0) and refused.get("logged"))
+          and by_parser.get("exit") not in (None, 0) and by_parser.get("refused by the parser")
+          and by_file.get("exit") not in (None, 0) and by_file.get("logged")
+          and not by_file.get("database opened"))
     row(22, client, "SRI's handshake and ciphers carry rows 21 and 23; another authority is refused; "
         "plaintext gets no answer and is closed; a client silent after the handshake is closed "
-        "at the setup timeout; an unusable authority key fails the start", ok, seen)
+        "at the setup timeout; a malformed authority key is refused by the parser, and a key "
+        "file others can read before the database opens", ok, seen)
 
 
-def refused_start() -> dict:
-    """kth with sv2.noise and an authority public key that is not one: the
-    node must not start, rather than run with no Template Provider."""
+def refused_start(case: str) -> dict:
+    """kth with sv2.noise and credentials it cannot use must not start, rather
+    than run with no Template Provider. "parser": an authority public key that
+    is not one, which needs no file and is refused by the parser. "file": a
+    static key file others can read, in a data directory that holds no
+    database: refused before the chain opens the database, so the log has the
+    Noise reason and no database error."""
     started = time.monotonic()
-    logs = Path("/tmp/kth-refused")
+    logs = Path(f"/tmp/kth-refused-{case}")
     shutil.rmtree(logs, ignore_errors=True)
     logs.mkdir(parents=True)
     logs.chmod(0o777)
+    if case == "parser":
+        data, extra = "/tmp/refused", ["--sv2.authority_public_key", "not-an-authority-key"]
+    else:
+        directory = logs / "data"
+        directory.mkdir()
+        directory.chmod(0o777)
+        key = directory / "sv2_static_key"
+        key.write_bytes(bytes(range(1, 33)))
+        key.chmod(0o644)
+        data, extra = "/out/data", []
     try:
         out = subprocess.run(["docker", "run", "--rm", "--network", "none", "--platform", "linux/amd64",
                               "-v", f"{logs}:/out",
                               "--entrypoint", "/usr/local/bin/kth", "knuth-e2e",
                               "--log.debug_file", "/out/debug.log", "--log.error_file", "/out/error.log",
                               "--init_run", "--network", "regtest", "--node.display", "daemon",
-                              "--db.directory", "/tmp/refused", "--net.outbound_connections", "0",
+                              "--db.directory", data, "--net.outbound_connections", "0",
                               "--net.inbound_connections", "0",
                               "--sv2.enabled", "true", "--sv2.bind", "127.0.0.1", "--sv2.port", "0",
-                              "--sv2.noise", "true", "--sv2.authority_public_key", "not-an-authority-key"],
+                              "--sv2.noise", "true", *extra],
                              capture_output=True, text=True, timeout=180)
     except subprocess.TimeoutExpired:
         return {"exit": None, "seconds": round(time.monotonic() - started, 1), "error": "still running after 180 s"}
     text = out.stdout + out.stderr + "".join(
         (logs / name).read_text(errors="replace") for name in ("debug.log", "error.log") if (logs / name).exists())
     return {"exit": out.returncode, "seconds": round(time.monotonic() - started, 1),
+            "refused by the parser": "Error: sv2.authority_public_key" in text,
             "logged": "Cannot start the Stratum V2 Template Provider over Noise" in text,
+            "database opened": "Failed to open database" in text or "Failure starting blockchain" in text,
             "tail": text[-600:]}
 
 

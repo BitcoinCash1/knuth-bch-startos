@@ -9,7 +9,7 @@ name: kth rows from #773, build, tests and client checks
 # check of its row. It runs when this file changes, or by hand.
 on:
   push:
-    # k-nuth/kth#807 after k-nuth/kth master a0a5455d was merged into it
+    # k-nuth/kth#807 after k-nuth/kth master 3602bc73 was merged into it
     # (test/807-* on the fork): every push of this file on this branch.
     branches: [e2e/807-noise]
     paths: [.github/workflows/kth-rows.yml]
@@ -25,15 +25,36 @@ jobs:
       fail-fast: false
       matrix:
         include:
-        # The coinbase tag written as one data push (#1012 fix 454a427b), on the
-        # chipnet backend build test/kth-chipnet-backend 5a1df475: kth_node_sv2_test.
-          - name: ctag-push
-            branch: test/kth-chipnet-backend
+        # #807 with master 3602bc73 merged in and the second review's changes
+        # (test/807-noise-1). With sv2 and Noise on: the Noise ciphers' and
+        # Stratum V2 suites, kth's node and infrastructure suites, and rows 21
+        # to 23 through SRI's noise_sv2 (the handshake, templates, a client
+        # silent after the handshake closed at the setup timeout, a malformed
+        # authority key refused by the parser, an unusable key file refused
+        # before the database opens). With sv2 on and Noise left at its
+        # default: rows 21 and 23 in plaintext. Without sv2: the default build
+        # and its suites.
+          - name: n807-noise
+            branch: test/807-noise-1
             gcc: '16'
-            options: -o sv2=True -o socks5=True -o i2p=True
-            targets: kth_node_sv2_test
-            suites: kth_node_sv2_test
+            options: -o sv2=True
+            targets: kth_infrastructure_sv2_test kth_node_sv2_test
+            suites: kth_infrastructure_sv2_test kth_node_sv2_test
+            infrastructure: true
             sv2: true
+            noise: true
+            e2e: true
+          - name: n807-plaintext
+            branch: test/807-noise-1
+            gcc: '16'
+            options: -o sv2=True
+            sv2: true
+            e2e: true
+          - name: n807-default
+            branch: test/807-noise-1
+            gcc: '16'
+            infrastructure: true
+            e2e: false
     name: kth ${{ matrix.name }}
     runs-on: ubuntu-latest
     timeout-minutes: 330
