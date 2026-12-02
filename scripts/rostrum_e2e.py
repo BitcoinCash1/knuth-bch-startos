@@ -82,10 +82,14 @@ def post(node, payload, timeout: float = 60) -> dict:
     return {"status": status, "json": parsed, "raw": raw[:300].decode("utf-8", "replace")}
 
 
-def call(node, method: str, params=None):
+def call(node, method: str, params=None, omit_params: bool = False):
     """One request; (result, error). A reply that is not a response object is
-    an error naming what came back."""
-    reply = post(node, request_object(method, params))
+    an error naming what came back. With omit_params the request has no params
+    member at all."""
+    payload = request_object(method, params)
+    if omit_params:
+        del payload["params"]
+    reply = post(node, payload)
     j = reply["json"]
     if isinstance(j, dict):
         return j.get("result"), j.get("error")
@@ -379,6 +383,25 @@ def node_calls(s: dict) -> None:
           and (k.get("error") or {}).get("code") == (b.get("error") or {}).get("code"))
     node_row("batch member with an id and no method", "(error check) its response keeps its id",
              k, b, ok)
+
+    # Not Rostrum's own calls either: "params":null, as Rostrum's client sends
+    # it for a call without arguments, to methods that take optional arguments
+    # or none (k-nuth/kth#1083). Each must answer it as it answers the same
+    # request with no params member.
+    short = lambda x: [x[0][:60] if isinstance(x[0], str) else x[0], x[1]]
+    for method in ("estimatefee", "getindexinfo", "getnetworkhashps", "getrawmempool", "help", "uptime"):
+        null = both(method)
+        omitted = {n: call(NODES[n], method, omit_params=True) for n in NODES}
+        k, ko = null["kth"], omitted["kth"]
+        if method == "uptime":
+            # Whole seconds since the start: the second call may fall in a later one.
+            same = answered(k) and answered(ko) and isinstance(k[0], int) and isinstance(ko[0], int) and \
+                0 <= ko[0] - k[0] <= 2
+        else:
+            same = answered(k) and k == ko
+        node_row(f"{method} (params null)", "(null params check) answered as with params omitted",
+                 {"null": short(k), "omitted": short(ko)},
+                 {"null": short(null["bchn"]), "omitted": short(omitted["bchn"])}, same)
 
 
 # ---- Rostrum ------------------------------------------------------------------
