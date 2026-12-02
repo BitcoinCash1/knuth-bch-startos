@@ -26,12 +26,13 @@ jobs:
       matrix:
         include:
         # #807 with master 3602bc73 merged in and the second review's changes
-        # (test/807-noise-1). With sv2 and Noise on: the Noise ciphers' and
+        # (test/807-noise-1 at 35db2af7). With sv2 and Noise on: the Noise ciphers' and
         # Stratum V2 suites, kth's node and infrastructure suites, and rows 21
         # to 23 through SRI's noise_sv2 (the handshake, templates, a client
         # silent after the handshake closed at the setup timeout, a malformed
         # authority key refused by the parser, an unusable key file refused
-        # before the database opens). With sv2 on and Noise left at its
+        # before the database opens, and a certificate signed offline with kth
+        # --sv2-sign-certificate serving SRI's client). With sv2 on and Noise left at its
         # default: rows 21 and 23 in plaintext. Without sv2: the default build
         # and its suites.
           - name: n807-noise

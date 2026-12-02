@@ -2098,6 +2098,7 @@ def row22_noise(s: dict) -> None:
         seen["silent after the handshake"] = {"error": f"{type(error).__name__}: {error}"}
     seen["start with a malformed authority key"] = refused_start("parser")
     seen["start with a key file others can read"] = refused_start("file")
+    seen["certificate signed offline"] = offline_certificate()
     try:
         # Shorter than the 64-byte first flight: kth waits for the rest until
         # its 30-second setup timeout, then closes.
@@ -2128,11 +2129,108 @@ def row22_noise(s: dict) -> None:
           and 28 <= silent.get("seconds", 0) <= 40
           and by_parser.get("exit") not in (None, 0) and by_parser.get("refused by the parser")
           and by_file.get("exit") not in (None, 0) and by_file.get("logged")
-          and not by_file.get("database opened"))
+          and not by_file.get("database opened")
+          and seen["certificate signed offline"].get("ok"))
     row(22, client, "SRI's handshake and ciphers carry rows 21 and 23; another authority is refused; "
         "plaintext gets no answer and is closed; a client silent after the handshake is closed "
         "at the setup timeout; a malformed authority key is refused by the parser, and a key "
-        "file others can read before the database opens", ok, seen)
+        "file others can read before the database opens; a certificate signed offline with kth "
+        "--sv2-sign-certificate for the static key the node names serves SRI's client", ok, seen)
+
+
+OFFLINE_SV2_PORT = 18462
+
+
+def offline_certificate() -> dict:
+    """Noise with a certificate signed offline, end to end, with kth's own
+    binary: an authority key that never meets the node; the node's first
+    start, which stops and names its static key; kth --sv2-sign-certificate,
+    run where the authority key is, signing it; the node started again with
+    that certificate, serving SRI's noise_sv2 client pinned to the authority,
+    and refusing one pinned to another authority. One container, so that
+    every file belongs to the user that reads it."""
+    started = time.monotonic()
+    work = Path("/tmp/kth-offline")
+    shutil.rmtree(work, ignore_errors=True)
+    work.mkdir(parents=True)
+    work.chmod(0o777)
+    script = r"""
+set -u
+W=/work
+mkdir -p "$W/signer" "$W/node"
+(umask 077; head -c 32 /dev/urandom > "$W/signer/authority.key")
+GX=79be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798
+kth --sv2-sign-certificate "$GX" --sv2.authority_key_file "$W/signer/authority.key" \
+    --sv2.certificate_file "$W/signer/first.cert" > "$W/authority.txt" 2>&1 || exit 10
+AUTH=$(sed -n 's/.*signed by the authority \([1-9A-HJ-NP-Za-km-z]*\).*/\1/p' "$W/authority.txt")
+[ -n "$AUTH" ] || exit 11
+set -- --network regtest --node.display daemon --db.directory "$W/node/chain" \
+    --net.inbound_port 0 --net.inbound_connections 0 --net.outbound_connections 0 \
+    --sv2.enabled true --sv2.bind 127.0.0.1 --sv2.port PORT --sv2.noise true \
+    --sv2.certificate_file provider.cert --sv2.authority_public_key "$AUTH"
+if kth --init_run "$@" --log.debug_file "$W/first.log" --log.error_file "$W/first-error.log" \
+    > "$W/first.txt" 2>&1; then exit 12; fi
+STATIC=$(cat "$W/first.txt" "$W/first.log" "$W/first-error.log" 2>/dev/null \
+    | grep -o 'for the static public key [0-9a-f]\{64\}' | head -n 1 | sed 's/.* //')
+[ -n "$STATIC" ] || exit 13
+echo "$STATIC" > "$W/static.txt"
+kth --sv2-sign-certificate "$STATIC" --sv2.authority_key_file "$W/signer/authority.key" \
+    --sv2.certificate_file "$W/signer/provider.cert" > "$W/signed.txt" 2>&1 || exit 14
+cp "$W/signer/provider.cert" "$W/node/chain/provider.cert"
+exec kth --init_run "$@" --log.debug_file "$W/node.log" --log.error_file "$W/node-error.log"
+""".replace("PORT", str(OFFLINE_SV2_PORT))
+    subprocess.run(["docker", "rm", "-f", "kth-offline"], capture_output=True)
+    run = subprocess.run(["docker", "run", "--detach", "--name", "kth-offline", "--network", "host",
+                          "--platform", "linux/amd64", "-v", f"{work}:/work",
+                          "--entrypoint", "/bin/sh", "knuth-e2e", "-c", script],
+                         capture_output=True, text=True)
+    seen: dict = {"started": run.returncode == 0}
+
+    def text(name: str) -> str:
+        file = work / name
+        return file.read_text(errors="replace") if file.exists() else ""
+
+    listening = f"Template Provider listening on 127.0.0.1:{OFFLINE_SV2_PORT} (Noise)"
+    for _ in range(120):
+        if listening in text("node.log"):
+            break
+        state = subprocess.run(["docker", "inspect", "-f", "{{.State.Running}}", "kth-offline"],
+                               capture_output=True, text=True).stdout.strip()
+        if state != "true":
+            break
+        time.sleep(1)
+    authority = text("authority.txt")
+    found = re.findall(r"signed by the authority (\w+)", authority)
+    key = found[-1] if found else ""
+    static = text("static.txt").strip()
+    seen["authority"] = key
+    seen["static key named by the first start"] = static
+    seen["first start refused"] = "Cannot start the Stratum V2 Template Provider over Noise" in (
+        text("first.txt") + text("first.log") + text("first-error.log"))
+    seen["signed"] = text("signed.txt").strip()
+    seen["listening"] = listening in text("node.log")
+    seen["static key in the start-up log"] = bool(static) and (
+        f"Noise static public key {static}, with a certificate valid until" in text("node.log"))
+
+    def probe(pin: str) -> dict:
+        if not pin:
+            return {"exit": None}
+        out = subprocess.run([NOISE_BRIDGE, "--probe", "--connect", f"127.0.0.1:{OFFLINE_SV2_PORT}",
+                              "--authority", pin], capture_output=True, text=True, timeout=30)
+        return {"exit": out.returncode, "output": out.stdout.strip()}
+
+    seen["probe pinned to the authority"] = probe(key)
+    seen["probe pinned to another authority"] = probe(OTHER_AUTHORITY)
+    logs = subprocess.run(["docker", "logs", "--tail", "20", "kth-offline"], capture_output=True, text=True)
+    seen["container"] = (logs.stdout + logs.stderr)[-600:]
+    subprocess.run(["docker", "rm", "-f", "kth-offline"], capture_output=True)
+    seen["ok"] = (seen["started"] and bool(key) and len(static) == 64 and seen["first start refused"]
+                  and seen["signed"].startswith("wrote ") and seen["listening"]
+                  and seen["static key in the start-up log"]
+                  and seen["probe pinned to the authority"].get("exit") == 0
+                  and seen["probe pinned to another authority"].get("exit") == 1)
+    seen["seconds"] = round(time.monotonic() - started, 1)
+    return seen
 
 
 def refused_start(case: str) -> dict:
