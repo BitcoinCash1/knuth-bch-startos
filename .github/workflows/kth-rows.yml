@@ -25,14 +25,12 @@ jobs:
       fail-fast: false
       matrix:
         include:
-        # #834 (Requested Payout Outputs) ported onto the ported #832
-        # (test/m834-port at f3af1976), and the two PRs built on it with the
-        # port merged in: #835 (BCH large templates, test/m835-port at
-        # 6559be72) and #1012 (sv2.coinbase_tag, test/m1012-port at c833c398).
-        # With sv2 and Noise: the Stratum V2 suites and the end-to-end rows;
-        # without sv2: the default build.
-          - name: m834-noise
-            branch: test/m834-port
+        # #833 (JD failover) with the ported #832 merged in (test/m833-port at
+        # bcb3190d): with sv2 and Noise, the Stratum V2 suites and the
+        # end-to-end rows; without sv2, the default build. The #834, #835 and
+        # #1012 rows run from d9be7d3.
+          - name: m833-noise
+            branch: test/m833-port
             gcc: '16'
             options: -o sv2=True
             targets: kth_infrastructure_sv2_test kth_node_sv2_test
@@ -42,36 +40,11 @@ jobs:
             noise: true
             sv2_mining: true
             e2e: true
-          - name: m834-default
-            branch: test/m834-port
+          - name: m833-default
+            branch: test/m833-port
             gcc: '16'
             e2e: false
-          - name: m835-noise
-            branch: test/m835-port
-            gcc: '16'
-            options: -o sv2=True
-            targets: kth_infrastructure_sv2_test kth_node_sv2_test
-            suites: kth_infrastructure_sv2_test kth_node_sv2_test
-            infrastructure: true
-            sv2: true
-            noise: true
-            sv2_mining: true
-            e2e: true
-          - name: m1012-noise
-            branch: test/m1012-port
-            gcc: '16'
-            options: -o sv2=True
-            targets: kth_infrastructure_sv2_test kth_node_sv2_test
-            suites: kth_infrastructure_sv2_test kth_node_sv2_test
-            infrastructure: true
-            sv2: true
-            noise: true
-            sv2_mining: true
-            e2e: true
-          - name: m1012-default
-            branch: test/m1012-port
-            gcc: '16'
-            e2e: false
+
     name: kth ${{ matrix.name }}
     runs-on: ubuntu-latest
     timeout-minutes: 330
