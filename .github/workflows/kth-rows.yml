@@ -9,9 +9,9 @@ name: kth rows from #773, build, tests and client checks
 # check of its row. It runs when this file changes, or by hand.
 on:
   push:
-    # #808 split in two (k-nuth/kth master 3602bc73): the overlay addresses
-    # (test/m1202-overlay) and the SAM client on top (test/m1126-808), with the
-    # Conan options each needs: every push of this file on this branch.
+    # #808 split in two on k-nuth/kth master 3602bc73: the overlay addresses
+    # (test/m1203-overlay) and the SAM client on top (test/m1203-808, the join
+    # merge), and a reproduction for an issue: every push of this file here.
     branches: [e2e/m1126-stack]
     paths: [.github/workflows/kth-rows.yml]
   workflow_dispatch:
@@ -26,6 +26,61 @@ jobs:
       fail-fast: false
       matrix:
         include:
+        # The overlay addresses alone (89a7d27a): every suite in the default
+        # build, and with socks5 its suites and the onion end-to-end row.
+          - name: ov-default
+            branch: test/m1203-overlay
+            gcc: '16'
+            targets: kth_blockchain_vmlimits_test kth_p2p_close_test kth_ws_config_test
+            suites: kth_blockchain_vmlimits_test kth_p2p_close_test kth_ws_config_test
+            domain: true
+            blockchain: true
+            network: true
+            infrastructure: true
+            capi: true
+            e2e: false
+          - name: ov-socks5
+            branch: test/m1203-overlay
+            gcc: '16'
+            options: -o socks5=True
+            targets: kth_network_socks5_test kth_node_socks5_test
+            suites: kth_network_socks5_test kth_node_socks5_test
+            network: true
+            onion: true
+            e2e: true
+        # The SAM client on top (join merge e448fe56): every suite with i2p and
+        # socks5 and the I2P end-to-end row through i2pd; the onion row in the
+        # same build; the default build.
+          - name: m808-i2p
+            branch: test/m1203-808
+            gcc: '16'
+            options: -o i2p=True -o socks5=True
+            targets: kth_network_i2p_test kth_node_i2p_test kth_network_socks5_test kth_node_socks5_test kth_blockchain_vmlimits_test kth_p2p_close_test kth_ws_config_test
+            suites: kth_network_i2p_test kth_node_i2p_test kth_network_socks5_test kth_node_socks5_test kth_blockchain_vmlimits_test kth_p2p_close_test kth_ws_config_test
+            domain: true
+            blockchain: true
+            network: true
+            infrastructure: true
+            capi: true
+            i2p: true
+            e2e: true
+          - name: m808-proxy
+            branch: test/m1203-808
+            gcc: '16'
+            options: -o i2p=True -o socks5=True
+            onion: true
+            e2e: true
+          - name: m808-default
+            branch: test/m1203-808
+            gcc: '16'
+            targets: kth_blockchain_vmlimits_test kth_p2p_close_test kth_ws_config_test
+            suites: kth_blockchain_vmlimits_test kth_p2p_close_test kth_ws_config_test
+            domain: true
+            blockchain: true
+            network: true
+            infrastructure: true
+            capi: true
+            e2e: false
         # TEST ONLY, for an issue: on master 3602bc73, a peer that sends eleven
         # addr messages unasked, then a ping; and the reply to getaddr. Before
         # (master) and after (the mailbox send that drops, and the stored
