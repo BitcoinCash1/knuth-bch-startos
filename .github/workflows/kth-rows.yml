@@ -25,14 +25,26 @@ jobs:
       fail-fast: false
       matrix:
         include:
-        # #1012 with the tag test reading the data push in the mining coinbase
-        # too (test/ctag-push-2 at a766b733, on the PR head 454a427b):
-        # the mining tests, in kth_node_test on this branch (no sv2 option yet).
-        # The same test failed at sv2_mining_work.cpp:291 on 454a427b in run
-        # 46024142840.
-          - name: ctag-push-2
-            branch: test/ctag-push-2
+        # #1129 with the review's changes (test/1129-review at 1afbdc2f, on the
+        # PR head 89a7d27a): the peer database stores only addresses the node
+        # can dial. With socks5 on: kth's node, infrastructure and network
+        # suites and both SOCKS5 suites, which hold the seed test with and
+        # without a proxy. The default build: the same three suites.
+          - name: n1129-socks5
+            branch: test/1129-review
             gcc: '16'
+            options: -o socks5=True
+            targets: kth_network_socks5_test kth_node_socks5_test
+            suites: kth_network_socks5_test kth_node_socks5_test
+            infrastructure: true
+            network: true
+            e2e: false
+          - name: n1129-default
+            branch: test/1129-review
+            gcc: '16'
+            infrastructure: true
+            network: true
+            e2e: false
     name: kth ${{ matrix.name }}
     runs-on: ubuntu-latest
     timeout-minutes: 330
