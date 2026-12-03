@@ -27,15 +27,12 @@ jobs:
         include:
         # #1012 with the tag test reading the data push in the mining coinbase
         # too (test/ctag-push-2 at a766b733, on the PR head 454a427b):
-        # kth_node_sv2_test, which failed at sv2_mining_work.cpp:291 on 454a427b
-        # in run 46024142840.
+        # the mining tests, in kth_node_test on this branch (no sv2 option yet).
+        # The same test failed at sv2_mining_work.cpp:291 on 454a427b in run
+        # 46024142840.
           - name: ctag-push-2
             branch: test/ctag-push-2
             gcc: '16'
-            options: -o sv2=True
-            targets: kth_node_sv2_test
-            suites: kth_node_sv2_test
-            sv2: true
     name: kth ${{ matrix.name }}
     runs-on: ubuntu-latest
     timeout-minutes: 330
