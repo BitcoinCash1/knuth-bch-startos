@@ -25,23 +25,18 @@ jobs:
       fail-fast: false
       matrix:
         include:
-        # #1129 with the review's changes (test/1129-review at 1afbdc2f, on the
-        # PR head 89a7d27a): the peer database stores only addresses the node
-        # can dial. With socks5 on: kth's node, infrastructure and network
-        # suites and both SOCKS5 suites, which hold the seed test with and
-        # without a proxy. The default build: the same three suites.
+        # #1129 with the review's changes (test/1129-review at 8c17f08b, on the
+        # PR head 89a7d27a), with socks5 on: kth's node, infrastructure and
+        # network suites and both SOCKS5 suites. The seed test gives both
+        # peers a user agent: at 1afbdc2f they had none, and an empty one is a
+        # prefix of the blacklisted "/Bitcoin SV:" (run 47122680148, where the
+        # default build passed).
           - name: n1129-socks5
             branch: test/1129-review
             gcc: '16'
             options: -o socks5=True
             targets: kth_network_socks5_test kth_node_socks5_test
             suites: kth_network_socks5_test kth_node_socks5_test
-            infrastructure: true
-            network: true
-            e2e: false
-          - name: n1129-default
-            branch: test/1129-review
-            gcc: '16'
             infrastructure: true
             network: true
             e2e: false
