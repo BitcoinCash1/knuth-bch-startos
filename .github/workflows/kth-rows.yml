@@ -25,39 +25,34 @@ jobs:
       fail-fast: false
       matrix:
         include:
-        # k-nuth/kth#807 with its CodeRabbit review of 35db2af7 answered
-        # (test/807-review): with sv2 and Noise, the Stratum V2 suites and the
-        # end-to-end rows; without sv2, the default build. With shared
-        # libraries, only the kth console, here and at 35db2af7 (sv2/noise):
-        # it calls three Noise functions of the node library, which is built
-        # with hidden visibility. The #1005 rows run from ae44d50.
-          - name: r807-noise
-            branch: test/807-review
+        # The share-chain coinbase tag in JD jobs, against P2Pool v2 on kth:
+        # P2Pool (CyberAshven/BitcoinCash-p2poolv2 alpha, pinned) runs on this
+        # kth alone, and a second kth declares its templates to it with its JD
+        # client. test/declared-pool-tag (cc14583f) writes the tag and the
+        # pool installs its jobs; its base test/m1012-port (c833c398) writes
+        # none and the pool refuses them with invalid-coinbase-tag. Again from
+        # 54e0520 with e2e set: an unset value compares equal to false, so
+        # that run skipped the end-to-end steps. The #807 rows run from a388433.
+          - name: mtag-p2pool
+            branch: test/declared-pool-tag
             gcc: '16'
             options: -o sv2=True
-            targets: kth_infrastructure_sv2_test kth_node_sv2_test
-            suites: kth_infrastructure_sv2_test kth_node_sv2_test
-            infrastructure: true
             sv2: true
             noise: true
             sv2_mining: true
             e2e: true
-          - name: r807-default
-            branch: test/807-review
+            p2pool_jd: true
+            p2pool_expect: accepted
+          - name: m1012-p2pool
+            branch: test/m1012-port
             gcc: '16'
-            e2e: false
-          - name: r807-shared
-            branch: test/807-review
-            gcc: '16'
-            options: -o sv2=True -o shared=True
-            only_targets: node-exe
-            e2e: false
-          - name: b807-shared
-            branch: sv2/noise
-            gcc: '16'
-            options: -o sv2=True -o shared=True
-            only_targets: node-exe
-            e2e: false
+            options: -o sv2=True
+            sv2: true
+            noise: true
+            sv2_mining: true
+            e2e: true
+            p2pool_jd: true
+            p2pool_expect: refused
 
     name: kth ${{ matrix.name }}
     runs-on: ubuntu-latest
