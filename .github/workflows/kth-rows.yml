@@ -25,32 +25,26 @@ jobs:
       fail-fast: false
       matrix:
         include:
-        # The share-chain coinbase tag in JD jobs, against P2Pool v2 on kth,
-        # as at 17950e8 (mtag-p2pool: test/declared-pool-tag writes the tag and
-        # the pool installs its jobs; m1012-p2pool: its base writes none and
-        # the pool refuses them with invalid-coinbase-tag), now with the pool's
-        # log read: it rotates daily (p2pool.log.<date>), so the pool's own
-        # refusals were never seen. The #662 and #807 rows run from 3dc17ad.
-          - name: mtag-p2pool
-            branch: test/declared-pool-tag
+        # k-nuth/kth#807 with CodeRabbit's two open findings fixed (97ef4a51 on
+        # test/807-review): a temporary that cannot be locked is not written,
+        # and the certificate signer keeps a certificate left in place and
+        # flushes its directory again. With sv2 and Noise, the Stratum V2
+        # suites and the end-to-end rows; without sv2, the default build.
+        # The P2Pool tag rows run from c22180c.
+          - name: r807-noise
+            branch: test/807-review
             gcc: '16'
             options: -o sv2=True
+            targets: kth_infrastructure_sv2_test kth_node_sv2_test
+            suites: kth_infrastructure_sv2_test kth_node_sv2_test
+            infrastructure: true
             sv2: true
             noise: true
-            sv2_mining: true
             e2e: true
-            p2pool_jd: true
-            p2pool_expect: accepted
-          - name: m1012-p2pool
-            branch: test/m1012-port
+          - name: r807-default
+            branch: test/807-review
             gcc: '16'
-            options: -o sv2=True
-            sv2: true
-            noise: true
-            sv2_mining: true
-            e2e: true
-            p2pool_jd: true
-            p2pool_expect: refused
+            e2e: false
 
     name: kth ${{ matrix.name }}
     runs-on: ubuntu-latest
