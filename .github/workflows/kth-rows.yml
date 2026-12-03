@@ -25,6 +25,10 @@ jobs:
       fail-fast: false
       matrix:
         include:
+        # k-nuth/kth#807 at 15bab9f2 (test/807-review), whose settings test
+        # now looks for the signing key, not its name: with sv2 and Noise,
+        # as the n807-noise rows ran it, without the SRI mining checks; #807
+        # has no Mining Protocol, which comes later in the stack.
         # k-nuth/kth#662, variable_uint_size defined once
         # (fix/662-variable-uint-size-once, ff6b83d7, on master e48d8496).
         # With shared libraries, in both UTXO-Z storage modes: the console and
@@ -33,7 +37,18 @@ jobs:
         # everything with its tests, with the test suites. Master itself
         # (test/662-base) with shared libraries, which stops at
         # libinfrastructure.so. The default static build with its suites.
-        # The #807 shared rows run from a654a3a.
+        # Again from 708305b, whose configure line was broken. The #807
+        # shared rows run from a654a3a.
+          - name: r807-noise
+            branch: test/807-review
+            gcc: '16'
+            options: -o sv2=True
+            targets: kth_infrastructure_sv2_test kth_node_sv2_test
+            suites: kth_infrastructure_sv2_test kth_node_sv2_test
+            infrastructure: true
+            sv2: true
+            noise: true
+            e2e: true
           - name: s662-full
             branch: fix/662-variable-uint-size-once
             gcc: '16'
@@ -221,7 +236,7 @@ jobs:
                 -o "utxoz/*:with_tests=False" -o "utxoz/*:with_benchmarks=False" \
                 -o "utxoz/*:with_large_benchmarks=False" \
                 -s compiler.cppstd=23 -s build_type=Release
-              cmake --preset conan-release -DGLOBAL_BUILD=ON -DENABLE_TEST=ON -DCMAKE_BUILD_TYPE=Release \n                -DCMAKE_EXPORT_COMPILE_COMMANDS=ON $LAUNCH
+              cmake --preset conan-release -DGLOBAL_BUILD=ON -DENABLE_TEST=ON -DCMAKE_BUILD_TYPE=Release -DCMAKE_EXPORT_COMPILE_COMMANDS=ON $LAUNCH
               # Every compile error of a run in one log: the build goes on past a failed file.
               KEEP="-k"
               if grep -qs "^CMAKE_GENERATOR:INTERNAL=Ninja" $(find build -name CMakeCache.txt | head -1); then KEEP="-k 0"; fi
