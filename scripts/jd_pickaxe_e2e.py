@@ -4,14 +4,17 @@
 Row px: kth declares a Full-Template job with BCH large templates (0x4C54) and
 Requested Payout Outputs (0x5052) to a Pickaxe public pool
 (stratum-v2 serve --public --accept-job-declaration full). kth's mempool is
-row 25c's from jd_p2pool_e2e.py: 100,000 spends, 18,700,000 bytes, that BCHN
-A, the pool's node, never sees. Every one of them is missing at the pool, so
-the pool must ask kth for all 100,000 before it can check the template.
+built as row 25c's in jd_p2pool_e2e.py: PX_SPENDS spends of 187 bytes
+(100,000 there; a multiple of 2,000) that BCHN A, the pool's node, never
+sees. Every one of them is missing at the pool, so the pool must ask kth for
+all of them before it can check the template.
 
-Pickaxe before the change (dev at f6e66b9) asks for at most 2,048 at a time
-for at most 16 requests, 32,768 in all, and then refuses the declaration with
-missing-txs. Pickaxe after it asks for up to 65,535 at a time (U16 positions,
-then ProvideMissingTransactions.Positions with U32 past 65,535) for as long as
+Pickaxe before the change (dev at f6e66b9) asks at most 16 times: for 2,048
+at a time when the declaration lists up to 65,535 transactions (32,768 in
+all), and for 65,535 at a time when it is paged. With 40,000 spends it
+refuses the declaration with missing-txs after 16 requests. Pickaxe after the
+change asks for up to 65,535 at a time (U16 positions, then
+ProvideMissingTransactions.Positions with U32 past 65,535) for as long as
 each reply carries one, and accepts. PX_EXPECT names the outcome the Pickaxe
 binary under test must show: refused or accepted.
 
@@ -54,6 +57,9 @@ CONFIG = PICKAXE_DIR / "pool.json"
 # command.rs status_path: the config's path with the extension sv2-status.json.
 STATUS = PICKAXE_DIR / "pool.sv2-status.json"
 EXPECT = os.environ.get("PX_EXPECT", "").strip()
+SPENDS = int(os.environ.get("PX_SPENDS") or "100000")
+# One request asks for at most this many positions (SEQ0_64K).
+BATCH = 65_535
 
 base.EVIDENCE.update({
     "pickaxe": {},
@@ -185,6 +191,47 @@ def start_relay() -> None:
     threading.Thread(target=RELAY_SERVER.serve_forever, daemon=True).start()
 
 
+def fill_mempool(funder: str) -> dict:
+    """Row 25c's fill (base.fill_large_mempool) for SPENDS spends, without
+    its check that the spends pass 65,535 transactions and one U24 frame."""
+    script = bytes.fromhex(json.loads(base.cli("validateaddress", base.LARGE_FUNDING["address"]))["scriptPubKey"])
+    fanouts = []
+    for block_hash in base.LARGE_FUNDING["hashes"]:
+        coinbase = json.loads(base.cli("getblock", block_hash, "2"))["tx"][0]
+        value = base.sats(coinbase["vout"][0]["value"])
+        change = value - base.LARGE_FANOUT * base.LARGE_FANOUT_SATS - base.LARGE_FANOUT_FEE_SATS
+        if change < 0:
+            base.fail(f"row px: coinbase {coinbase['txid']} pays {value} sats, too little for the fan-out")
+        outs = [base.output(base.LARGE_FANOUT_SATS, script) for _ in range(base.LARGE_FANOUT)]
+        if change > 0:
+            outs.append(base.output(change, script))
+        fanouts.append(base.cli("sendrawtransaction", base.spend_true(coinbase["txid"], 0, outs)))
+    # Confirm the fan-outs so every spend has a confirmed parent.
+    base.bitcoin_cli(base.BCHN_DIR, base.BCHN[1], ["generatetoaddress", "1", funder], timeout=300)
+    target = int(base.cli("getblockcount"))
+    deadline = time.monotonic() + 300
+    while (base.kth_height() or 0) < target:
+        base.ensure_kth()
+        if time.monotonic() > deadline:
+            base.fail(f"row px: kth did not reach height {target} after the fan-out")
+        time.sleep(1)
+    padding = bytes([0x6A, 0x4C, len(base.LARGE_PADDING)]) + base.LARGE_PADDING
+    raws = [base.spend_true(txid, vout, [base.output(base.LARGE_FANOUT_SATS - base.LARGE_FEE_SATS, script),
+                                        base.output(0, padding)])
+            for txid in fanouts for vout in range(base.LARGE_FANOUT)]
+    total = sum(len(raw) // 2 for raw in raws)
+    base.progress(f"row px: sending {len(raws)} spends, {total} bytes, to kth")
+    taken = base.send_to_kth(raws)
+    relayed = json.loads(base.cli("getmempoolinfo"))
+    if int(relayed.get("size", 0)) != 0:
+        base.fail(f"row px: BCHN A took {relayed.get('size')} of the spends kth relayed")
+    info, error = base.call(base.KTH, "getmempoolinfo")
+    if error is not None or not info or int(info.get("size", 0)) < SPENDS:
+        base.fail(f"row px: kth mempool after the spends: {info!r} {error!r}")
+    return {"fanouts": len(fanouts), "spends": len(raws), "spend_bytes": total,
+            "kth_accepted": taken, "kth_mempool": info}
+
+
 # Pickaxe.
 def pickaxe_log_text() -> str:
     return base.read_text(base.OUT / "pickaxe-console.log")
@@ -272,6 +319,10 @@ def delta(after: dict, before: dict, key: str) -> int:
 def run() -> None:
     if EXPECT not in ("refused", "accepted"):
         base.fail(f"PX_EXPECT must be refused or accepted, got {EXPECT!r}")
+    if SPENDS <= 0 or SPENDS % base.LARGE_FANOUT:
+        base.fail(f"PX_SPENDS must be a positive multiple of {base.LARGE_FANOUT}, got {SPENDS}")
+    base.LARGE_FUNDING_BLOCKS = SPENDS // base.LARGE_FANOUT
+    EVIDENCE["spends"] = SPENDS
     image = base.require_env("KTH_IMAGE")
     src = Path(base.require_env("KTH_SRC")).resolve()
     binary = base.find_kth(src)
@@ -320,13 +371,16 @@ def run() -> None:
         time.sleep(1)
     EVIDENCE["pickaxe"]["status_small"] = jd_status()
 
-    EVIDENCE["large_mempool"] = base.fill_large_mempool(funder)
+    EVIDENCE["large_mempool"] = fill_mempool(funder)
     accepted_before = len(base.ACCEPTED.findall(base.kth_log_text()))
     before = jd_status()
     EVIDENCE["pickaxe"]["status_before_large"] = before
     EVIDENCE["large_mempool"]["declaration_tip"] = base.empty_tip("the pool has the declaration")
     base.progress(f"row px: kth declares {EVIDENCE['large_mempool']['spends']} missing transactions; "
                   f"expecting Pickaxe to have {EXPECT} them")
+    # The fewest requests that can carry every spend: a declaration accepted
+    # with fewer was not this one.
+    need = -(-SPENDS // BATCH)
     started = time.monotonic()
     outcome = None
     while outcome is None:
@@ -336,7 +390,7 @@ def run() -> None:
         if delta(now, before, "refused") > 0:
             outcome = "refused"
         elif len(base.ACCEPTED.findall(base.kth_log_text())) > accepted_before \
-                and delta(now, before, "missing_rounds") > 0:
+                and delta(now, before, "missing_rounds") >= need:
             outcome = "accepted"
         elif time.monotonic() - started > 900:
             base.fail("row px: Pickaxe neither accepted nor refused the large declaration within 900s. "
@@ -366,7 +420,7 @@ def run() -> None:
             base.fail("row px: the refusal is not the fixed cap (missing-txs after 16 requests): "
                       + json.dumps(result))
     else:
-        if result["refused"] != 0 or result["missing_requests"] < 2 or result["node_checks"] < 1:
+        if result["refused"] != 0 or result["missing_requests"] < need or result["node_checks"] < 1:
             base.fail("row px: the acceptance did not ask for every missing transaction and check "
                       "the template with the node: " + json.dumps(result))
     EVIDENCE["ok"] = True

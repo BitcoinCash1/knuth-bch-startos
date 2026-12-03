@@ -1,11 +1,12 @@
 name: kth SV2 job declaration against a Pickaxe pool
 
 # Row px (scripts/jd_pickaxe_e2e.py): kth's JD client, with BCH large
-# templates, declares a template of 100,000 transactions that the pool's node
-# has never seen to a Pickaxe public pool. The same kth and the same mempool
-# run against two Pickaxe builds: dev before its JD limits followed the block
-# size limit (refuses with missing-txs after 32,768 missing transactions) and
-# the change that makes them follow it (asks for all 100,000 and accepts).
+# templates, declares a template whose transactions the pool's node has never
+# seen to a Pickaxe public pool. The same kth runs against two Pickaxe builds:
+# dev before its JD limits followed the block size limit (40,000 missing in a
+# declaration that is not paged: refused with missing-txs after 16 requests of
+# 2,048) and the change that makes them follow it (asks for every one, 40,000
+# and 100,000, and accepts).
 # One kth build serves both runs; only node-exe is built.
 on:
   push:
@@ -196,8 +197,10 @@ jobs:
         with:
           path: pickaxe-target
           key: pickaxe-target-${{ env.PICKAXE_AFTER }}-${{ github.run_id }}
-      - name: Row px on Pickaxe before (expects refused)
-        id: before
+      # 40,000 missing in one declaration (not paged): more than dev's
+      # 16 x 2,048, within one SEQ0_64K list.
+      - name: Row px, 40,000 spends, Pickaxe before (expects refused)
+        id: before_40k
         continue-on-error: true
         run: |
           # The run before stops its bitcoinds with an RPC that returns at once.
@@ -207,11 +210,12 @@ jobs:
           KTH_BIN=$(find "$PWD/kth-src/build" -name kth -type f -perm -u+x -path '*node-exe*' -print -quit)
           if [ -z "$KTH_BIN" ]; then echo "missing kth node-exe binary under kth-src/build"; exit 1; fi
           export KTH_IMAGE="$IMAGE" KTH_SRC="$PWD/kth-src" KTH_BIN KTH_JD_MODE=full-template
-          export PICKAXE_BIN="$PWD/pickaxe-before/pickaxe_miner" PICKAXE_COMMIT="$PICKAXE_BEFORE" PX_EXPECT=refused
-          python3 -u scripts/jd_pickaxe_e2e.py e2e-before
+          export PICKAXE_BIN="$PWD/pickaxe-before/pickaxe_miner" PICKAXE_COMMIT="$PICKAXE_BEFORE"
+          export PX_EXPECT=refused PX_SPENDS=40000
+          python3 -u scripts/jd_pickaxe_e2e.py e2e-before-40k
         shell: bash
-      - name: Row px on Pickaxe after (expects accepted)
-        id: after
+      - name: Row px, 40,000 spends, Pickaxe after (expects accepted)
+        id: after_40k
         if: always()
         continue-on-error: true
         run: |
@@ -222,8 +226,27 @@ jobs:
           KTH_BIN=$(find "$PWD/kth-src/build" -name kth -type f -perm -u+x -path '*node-exe*' -print -quit)
           if [ -z "$KTH_BIN" ]; then echo "missing kth node-exe binary under kth-src/build"; exit 1; fi
           export KTH_IMAGE="$IMAGE" KTH_SRC="$PWD/kth-src" KTH_BIN KTH_JD_MODE=full-template
-          export PICKAXE_BIN="$PWD/pickaxe-after/pickaxe_miner" PICKAXE_COMMIT="$PICKAXE_AFTER" PX_EXPECT=accepted
-          python3 -u scripts/jd_pickaxe_e2e.py e2e-after
+          export PICKAXE_BIN="$PWD/pickaxe-after/pickaxe_miner" PICKAXE_COMMIT="$PICKAXE_AFTER"
+          export PX_EXPECT=accepted PX_SPENDS=40000
+          python3 -u scripts/jd_pickaxe_e2e.py e2e-after-40k
+        shell: bash
+      # 100,000 missing (paged): dev already asked 65,535 at a time here, and
+      # took them in run 47080000574; the change must still take them.
+      - name: Row px, 100,000 spends, Pickaxe after (expects accepted)
+        id: after_100k
+        if: always()
+        continue-on-error: true
+        run: |
+          # The run before stops its bitcoinds with an RPC that returns at once.
+          for _ in $(seq 120); do pgrep -x bitcoind >/dev/null || break; sleep 1; done
+          if pgrep -x bitcoind >/dev/null; then echo "a bitcoind of the run before is still up"; exit 1; fi
+          sudo rm -rf /tmp/bchn-jd-a /tmp/bchn-jd-b /tmp/kth-jd-data /tmp/pickaxe-jd
+          KTH_BIN=$(find "$PWD/kth-src/build" -name kth -type f -perm -u+x -path '*node-exe*' -print -quit)
+          if [ -z "$KTH_BIN" ]; then echo "missing kth node-exe binary under kth-src/build"; exit 1; fi
+          export KTH_IMAGE="$IMAGE" KTH_SRC="$PWD/kth-src" KTH_BIN KTH_JD_MODE=full-template
+          export PICKAXE_BIN="$PWD/pickaxe-after/pickaxe_miner" PICKAXE_COMMIT="$PICKAXE_AFTER"
+          export PX_EXPECT=accepted PX_SPENDS=100000
+          python3 -u scripts/jd_pickaxe_e2e.py e2e-after-100k
         shell: bash
       - uses: actions/upload-artifact@v7
         if: always()
@@ -232,12 +255,13 @@ jobs:
           path: |
             kth-commit.txt
             pickaxe-commits.txt
-            e2e-before
-            e2e-after
+            e2e-before-40k
+            e2e-after-40k
+            e2e-after-100k
           if-no-files-found: error
       - name: Fail on a row
-        if: always() && (steps.before.outcome != 'success' || steps.after.outcome != 'success')
+        if: always() && (steps.before_40k.outcome != 'success' || steps.after_40k.outcome != 'success' || steps.after_100k.outcome != 'success')
         run: |
-          echo "before: ${{ steps.before.outcome }}, after: ${{ steps.after.outcome }}; see the artifact"
+          echo "before 40k: ${{ steps.before_40k.outcome }}, after 40k: ${{ steps.after_40k.outcome }}, after 100k: ${{ steps.after_100k.outcome }}; see the artifact"
           exit 1
         shell: bash
