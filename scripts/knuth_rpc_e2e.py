@@ -3015,9 +3015,9 @@ port = 18462
     seen["pool start seconds"] = round(time.monotonic() - started)
 
     def pool_lines(pattern: str, limit: int = 8) -> list[str]:
+        # P2Pool's file log rotates daily: p2pool.log.<date>, not p2pool.log.
         text = ""
-        for name in ("p2pool.log", "console.log"):
-            path = P2POOL_DIR / name
+        for path in [*sorted(P2POOL_DIR.glob("p2pool.log*")), P2POOL_DIR / "console.log"]:
             if path.exists():
                 text += path.read_text(errors="replace")
         return [line[:300] for line in text.splitlines() if re.search(pattern, line)][:limit]
@@ -5576,9 +5576,10 @@ def main() -> None:
             subprocess.run(["docker", "stop", "-t", "15", "kth-b"], capture_output=True)
             subprocess.run(["docker", "cp", "kth-b:/data/kth-debug.log", str(OUT / "kth-b-debug.log")],
                            capture_output=True)
-            for name in ("p2pool.log", "console.log", "config.toml"):
-                if (P2POOL_DIR / name).exists():
-                    (OUT / f"p2pool-{name}").write_text((P2POOL_DIR / name).read_text(errors="replace")[-2000000:])
+            for path in [*sorted(P2POOL_DIR.glob("p2pool.log*")), P2POOL_DIR / "console.log",
+                         P2POOL_DIR / "config.toml"]:
+                if path.exists():
+                    (OUT / f"p2pool-{path.name}").write_text(path.read_text(errors="replace")[-2000000:])
         RESULTS["setup"].setdefault("kth_log", kth_log(80))
         # kth logs to a file as a daemon; stopped first so what it buffered is written.
         subprocess.run(["docker", "stop", "-t", "15", "kth"], capture_output=True)

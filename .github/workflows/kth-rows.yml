@@ -25,81 +25,32 @@ jobs:
       fail-fast: false
       matrix:
         include:
-        # k-nuth/kth#807 at 15bab9f2 (test/807-review), whose settings test
-        # now looks for the signing key, not its name: with sv2 and Noise,
-        # as the n807-noise rows ran it, without the SRI mining checks; #807
-        # has no Mining Protocol, which comes later in the stack.
-        # k-nuth/kth#662, variable_uint_size defined once
-        # (fix/662-variable-uint-size-once, ff6b83d7, on master e48d8496).
-        # With shared libraries, in both UTXO-Z storage modes: the console and
-        # every library it links, then a consumer outside the tree built
-        # against libblockchain.so and libinfrastructure.so and run; and
-        # everything with its tests, with the test suites. Master itself
-        # (test/662-base) with shared libraries, which stops at
-        # libinfrastructure.so. The default static build with its suites.
-        # Again from 708305b, whose configure line was broken. The #807
-        # shared rows run from a654a3a.
-          - name: r807-noise
-            branch: test/807-review
+        # The share-chain coinbase tag in JD jobs, against P2Pool v2 on kth,
+        # as at 17950e8 (mtag-p2pool: test/declared-pool-tag writes the tag and
+        # the pool installs its jobs; m1012-p2pool: its base writes none and
+        # the pool refuses them with invalid-coinbase-tag), now with the pool's
+        # log read: it rotates daily (p2pool.log.<date>), so the pool's own
+        # refusals were never seen. The #662 and #807 rows run from 3dc17ad.
+          - name: mtag-p2pool
+            branch: test/declared-pool-tag
             gcc: '16'
             options: -o sv2=True
-            targets: kth_infrastructure_sv2_test kth_node_sv2_test
-            suites: kth_infrastructure_sv2_test kth_node_sv2_test
-            infrastructure: true
             sv2: true
             noise: true
+            sv2_mining: true
             e2e: true
-          - name: s662-full
-            branch: fix/662-variable-uint-size-once
+            p2pool_jd: true
+            p2pool_expect: accepted
+          - name: m1012-p2pool
+            branch: test/m1012-port
             gcc: '16'
-            options: -o shared=True
-            only_targets: node-exe
-            no_node_suite: true
-            consumer: true
-            e2e: false
-          - name: s662-reference
-            branch: fix/662-variable-uint-size-once
-            gcc: '16'
-            options: -o shared=True -o utxoz_reference=True
-            only_targets: node-exe
-            no_node_suite: true
-            consumer: true
-            e2e: false
-          - name: s662-all-full
-            branch: fix/662-variable-uint-size-once
-            gcc: '16'
-            options: -o shared=True
-            only_targets: all
-            domain: true
-            blockchain: true
-            infrastructure: true
-            network: true
-            e2e: false
-          - name: s662-all-reference
-            branch: fix/662-variable-uint-size-once
-            gcc: '16'
-            options: -o shared=True -o utxoz_reference=True
-            only_targets: all
-            domain: true
-            blockchain: true
-            infrastructure: true
-            network: true
-            e2e: false
-          - name: b662-shared
-            branch: test/662-base
-            gcc: '16'
-            options: -o shared=True
-            only_targets: infrastructure
-            no_node_suite: true
-            e2e: false
-          - name: d662-default
-            branch: fix/662-variable-uint-size-once
-            gcc: '16'
-            domain: true
-            blockchain: true
-            infrastructure: true
-            network: true
-            e2e: false
+            options: -o sv2=True
+            sv2: true
+            noise: true
+            sv2_mining: true
+            e2e: true
+            p2pool_jd: true
+            p2pool_expect: refused
 
     name: kth ${{ matrix.name }}
     runs-on: ubuntu-latest
