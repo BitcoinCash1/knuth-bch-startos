@@ -25,12 +25,12 @@ jobs:
       fail-fast: false
       matrix:
         include:
-        # #833 (JD failover) with the ported #832 merged in (test/m833-port at
-        # bcb3190d): with sv2 and Noise, the Stratum V2 suites and the
-        # end-to-end rows; without sv2, the default build. The #834, #835 and
-        # #1012 rows run from d9be7d3.
-          - name: m833-noise
-            branch: test/m833-port
+        # The share-chain coinbase tag in declared jobs, on the ported #1012
+        # (test/declared-pool-tag at cc14583f): with sv2 and Noise, the
+        # Stratum V2 suites and the end-to-end rows; without sv2, the default
+        # build. The #833 rows run from 9cc2d63, #834, #835 and #1012 from d9be7d3.
+          - name: mtag-noise
+            branch: test/declared-pool-tag
             gcc: '16'
             options: -o sv2=True
             targets: kth_infrastructure_sv2_test kth_node_sv2_test
@@ -40,8 +40,8 @@ jobs:
             noise: true
             sv2_mining: true
             e2e: true
-          - name: m833-default
-            branch: test/m833-port
+          - name: mtag-default
+            branch: test/declared-pool-tag
             gcc: '16'
             e2e: false
 
