@@ -25,25 +25,38 @@ jobs:
       fail-fast: false
       matrix:
         include:
-        # #1005 (a route-fitted latency limit and Tor/I2P for every failover
-        # entry) with the ported #993 and #833 merged in (test/m1005-port at
-        # 309d466f): with sv2, SOCKS5 and I2P, their suites and the end-to-end
-        # rows; without them, the default build. The P2Pool rows run from 54e0520.
-          - name: m1005-features
-            branch: test/m1005-port
+        # k-nuth/kth#807 with its CodeRabbit review of 35db2af7 answered
+        # (test/807-review): with sv2 and Noise, the Stratum V2 suites and the
+        # end-to-end rows; without sv2, the default build. With shared
+        # libraries, only the kth console, here and at 35db2af7 (sv2/noise):
+        # it calls three Noise functions of the node library, which is built
+        # with hidden visibility. The #1005 rows run from ae44d50.
+          - name: r807-noise
+            branch: test/807-review
             gcc: '16'
-            options: -o sv2=True -o socks5=True -o i2p=True
-            targets: kth_infrastructure_sv2_test kth_node_sv2_test kth_network_i2p_test kth_node_i2p_test kth_network_socks5_test kth_node_socks5_test
-            suites: kth_infrastructure_sv2_test kth_node_sv2_test kth_network_i2p_test kth_node_i2p_test kth_network_socks5_test kth_node_socks5_test
-            network: true
+            options: -o sv2=True
+            targets: kth_infrastructure_sv2_test kth_node_sv2_test
+            suites: kth_infrastructure_sv2_test kth_node_sv2_test
             infrastructure: true
             sv2: true
             noise: true
             sv2_mining: true
             e2e: true
-          - name: m1005-default
-            branch: test/m1005-port
+          - name: r807-default
+            branch: test/807-review
             gcc: '16'
+            e2e: false
+          - name: r807-shared
+            branch: test/807-review
+            gcc: '16'
+            options: -o sv2=True -o shared=True
+            only_targets: node-exe
+            e2e: false
+          - name: b807-shared
+            branch: sv2/noise
+            gcc: '16'
+            options: -o sv2=True -o shared=True
+            only_targets: node-exe
             e2e: false
 
     name: kth ${{ matrix.name }}
@@ -145,6 +158,8 @@ jobs:
           if [ "${{ matrix.wallet }}" = "true" ]; then TARGETS="$TARGETS kth-wallet"; fi
           # The optional features' own test executables, and the Conan options that build them.
           if [ -n "${{ matrix.targets }}" ]; then TARGETS="$TARGETS ${{ matrix.targets }}"; fi
+          # A row that builds only these, as a shared build of the console.
+          if [ -n "${{ matrix.only_targets }}" ]; then TARGETS="${{ matrix.only_targets }}"; fi
           mkdir -p ccache conan2
           # 4 GB: the whole build with its tests overflowed 1.2 GB (65 of 545
           # hits). The sources are cloned fresh, so their times are new and
