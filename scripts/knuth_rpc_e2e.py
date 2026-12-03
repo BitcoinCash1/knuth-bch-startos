@@ -130,6 +130,23 @@ SV2_MINING = os.environ.get("KTH_SV2_MINING") == "1"
 # it runs last and only when asked.
 LONGPOLL = os.environ.get("KTH_LONGPOLL") == "1"
 MINING_DEVICE = os.environ.get("KTH_MINING_DEVICE") or "sv2-apps/target/release/mining_device"
+# KTH_P2POOL_JD=1: a P2Pool v2 node (KTH_P2POOL_BIN) runs on kth as its only
+# node, and a second kth declares its own template to it with its Job
+# Declaration client. A pool that runs a share chain names it in the coinbase
+# tag of its jobs and refuses a declared job unless the declared scriptSig
+# carries a tag naming the same chain (invalid-coinbase-tag).
+# KTH_P2POOL_EXPECT is "accepted" for a kth that writes that tag and "refused"
+# for one that does not (the base it is compared with).
+P2POOL_JD = os.environ.get("KTH_P2POOL_JD") == "1"
+P2POOL_BIN = os.environ.get("KTH_P2POOL_BIN") or "p2pool/target/release/p2poolv2"
+P2POOL_EXPECT = os.environ.get("KTH_P2POOL_EXPECT") or "accepted"
+P2POOL_DIR = Path("/tmp/p2pool-jd")
+P2POOL_SV2 = ("127.0.0.1", 18460)
+P2POOL_PROC: subprocess.Popen | None = None
+# The Stratum V2 reference implementation's key-utils test vector (secret,
+# public). Published, so only for this loopback regtest pool.
+P2POOL_AUTHORITY = ("zmBEmPhqo3A92FkiLVvyCz6htc3e53ph3ZbD4ASqGaLjwnFLi",
+                    "9bDuixKmZqAJnrmP746n8zU1wyAQRrus7th9dxnkPg6RzQvCnan")
 MINING_ADDRESS = ""
 BCHN_B_DIR = Path("/tmp/bchn-b-regtest")
 BCHN_B = ("127.0.0.1", 18453)
@@ -1292,6 +1309,13 @@ def cashaddr_retype(address: str, new_type: int) -> str:
     raw = cashaddr_convert(values, 5, 8, False)
     raw[0] = (new_type << 3) | (raw[0] & 0x07)
     payload = cashaddr_convert(raw, 8, 5, True)
+    mod = cashaddr_polymod([ord(x) & 0x1f for x in prefix] + [0] + payload + [0] * 8)
+    return prefix + ":" + "".join(CASHADDR[v] for v in payload + [(mod >> 5 * (7 - i)) & 31 for i in range(8)])
+
+
+def cashaddr_reprefix(address: str, prefix: str) -> str:
+    """The same payload under another CashAddr prefix."""
+    payload = [CASHADDR.index(c) for c in address.split(":")[1]][:-8]
     mod = cashaddr_polymod([ord(x) & 0x1f for x in prefix] + [0] + payload + [0] * 8)
     return prefix + ":" + "".join(CASHADDR[v] for v in payload + [(mod >> 5 * (7 - i)) & 31 for i in range(8)])
 
@@ -2903,6 +2927,160 @@ def pr874_long_polling(s: dict) -> None:
         {"seconds": seconds, "previousblockhash": (stale or {}).get("previousblockhash") if error is None else error})
 
 
+def p2pool_declared_jobs(s: dict) -> None:
+    """P2Pool v2 runs on kth (A) alone. A second kth (B), synced from BCHN,
+    declares its own template to it with its Job Declaration client: Noise
+    pinned to the pool's authority key, Coinbase-Only mode, and the requested
+    payout outputs extension (0x5052) for the pool's exact payouts. The pool
+    names its share chain in the coinbase tag of its jobs and installs a
+    declared job only when the declared scriptSig carries a tag with the same
+    chain line. Mined blocks give B new templates to declare."""
+    global P2POOL_PROC
+    client = "P2Pool v2 (Job Declaration, pool on Knuth)"
+    if not P2POOL_JD:
+        return
+    seen: dict = {"expected": P2POOL_EXPECT}
+    P2POOL_DIR.mkdir(parents=True, exist_ok=True)
+    payout = wallet_address()
+    # The share owner is its own key, not the payout address under the share prefix.
+    owner = cashaddr_reprefix(cli("getnewaddress").strip(), "rp2pool")
+    identity = f"{payout}.kth-b,p2p={owner}"
+    seen["identity"] = identity
+    secret, public = P2POOL_AUTHORITY
+    (P2POOL_DIR / "config.toml").write_text(f"""[network]
+listen_address = "/ip4/127.0.0.1/tcp/18461"
+max_pending_incoming = 10
+max_pending_outgoing = 10
+max_established_incoming = 10
+max_established_outgoing = 10
+max_established_per_peer = 2
+max_workbase_per_second = 10
+max_userworkbase_per_second = 10
+max_miningshare_per_second = 100
+max_inventory_per_second = 100
+max_transaction_per_second = 100
+max_requests_per_second = 100
+dial_timeout_secs = 30
+# One node on loopback: no seeds, onion service or announcements.
+dns_seed = false
+listen_onion = false
+nostr_announce = false
+
+[store]
+path = "{P2POOL_DIR}/store.db"
+pplns_ttl_days = 7
+
+[stratum]
+hostname = "127.0.0.1"
+sv2_port = {P2POOL_SV2[1]}
+sv2_authority_public_key = "{public}"
+sv2_authority_secret_key = "{secret}"
+start_difficulty = 1
+minimum_difficulty = 1
+chain = "bitcoin-cash"
+bitcoin_cash_network = "regtest"
+bootstrap_address = "{payout}"
+# kth has no ZMQ: the pool polls it for templates. Nothing listens here.
+zmqpubhashblock = "tcp://127.0.0.1:28399"
+version_mask = "1fffe000"
+wait_for_chain_sync = false
+
+[bitcoinrpc]
+url = "http://{KTH[0]}:{KTH[1]}"
+username = "e2e"
+password = "e2e"
+
+[logging]
+file = "{P2POOL_DIR}/p2pool.log"
+console = false
+level = "debug"
+stats_dir = "{P2POOL_DIR}/stats"
+
+[api]
+hostname = "127.0.0.1"
+port = 18462
+""")
+    started = time.monotonic()
+    P2POOL_PROC = subprocess.Popen([P2POOL_BIN, "--config", str(P2POOL_DIR / "config.toml")],
+                                   stdout=open(P2POOL_DIR / "console.log", "w"), stderr=subprocess.STDOUT)
+    listening = False
+    while time.monotonic() - started < 180 and P2POOL_PROC.poll() is None:
+        try:
+            socket.create_connection(P2POOL_SV2, timeout=2).close()
+            listening = True
+            break
+        except OSError:
+            time.sleep(1)
+    seen["pool listening"] = listening
+    seen["pool start seconds"] = round(time.monotonic() - started)
+
+    def pool_lines(pattern: str, limit: int = 8) -> list[str]:
+        text = ""
+        for name in ("p2pool.log", "console.log"):
+            path = P2POOL_DIR / name
+            if path.exists():
+                text += path.read_text(errors="replace")
+        return [line[:300] for line in text.splitlines() if re.search(pattern, line)][:limit]
+
+    if not listening:
+        seen["pool exit"] = P2POOL_PROC.poll()
+        seen["pool binary"] = Path(P2POOL_BIN).exists()
+        seen["pool log"] = pool_lines(r"ERROR|WARN|rror", 12)
+        row(1012, client, "a P2Pool node on kth opens its Stratum V2 port", False, seen)
+        return
+    subprocess.run(["docker", "rm", "-f", "kth-b"], capture_output=True)
+    start_kth_b("127.0.0.1:18444",
+                "--sv2.enabled", "true", "--sv2.bind", "127.0.0.1", "--sv2.port", "18463",
+                "--sv2.coinbase_tag", "kth-e2e",
+                "--sv2.mining.enabled", "true", "--sv2.mining.address", payout,
+                "--sv2.jd.enabled", "true",
+                "--sv2.jd.mining_address", f"{P2POOL_SV2[0]}:{P2POOL_SV2[1]}",
+                "--sv2.jd.jds_address", f"{P2POOL_SV2[0]}:{P2POOL_SV2[1]}",
+                "--sv2.jd.mining_authority_public_key", public,
+                "--sv2.jd.jds_authority_public_key", public,
+                "--sv2.jd.user_identity", identity,
+                "--sv2.jd.mode", "coinbase-only")
+    accepted: list[str] = []
+    refused: list[str] = []
+    tip = call(BCHN, "getblockcount")[0]
+    deadline = time.monotonic() + 900
+    mined = 0
+    next_block = time.monotonic() + 60
+    while time.monotonic() < deadline:
+        accepted = kth_log_lines("kth-b", r"Pool accepted local template")
+        refused = pool_lines(r"Rejected SV2 custom job|invalid-coinbase-tag")
+        if (P2POOL_EXPECT == "accepted" and accepted) or (P2POOL_EXPECT == "refused" and refused):
+            break
+        # A new tip gives B a template to declare once both nodes are on it.
+        b_height = (call(KTH_B, "getblockchaininfo")[0] or {}).get("blocks", -1)
+        if b_height >= tip and time.monotonic() >= next_block and mined < 6:
+            cli("generatetoaddress", "1", payout)
+            tip = call(BCHN, "getblockcount")[0]
+            mined += 1
+            next_block = time.monotonic() + 60
+        time.sleep(5)
+    seen["seconds"] = round(time.monotonic() - started)
+    seen["blocks mined for new templates"] = mined
+    seen["B height"] = (call(KTH_B, "getblockchaininfo")[0] or {}).get("blocks")
+    seen["A height"] = call(KTH, "getblockcount")[0]
+    seen["B: share chain named"] = kth_log_lines("kth-b", r"names share chain", 2)
+    seen["B: operator line"] = kth_log_lines("kth-b", r"operator line stays empty", 2)
+    seen["B: accepted"] = accepted[:3]
+    seen["B: refused"] = kth_log_lines("kth-b", r"invalid-coinbase-tag|continuing solo mining", 4)
+    seen["pool: refused"] = refused[:4]
+    seen["pool: other refusals"] = pool_lines(r"invalid-custom-job|stale-chain-tip|template-unavailable|"
+                                              r"donation-mismatch|Refusing SV2 channel|Closing SV2", 4)
+    if P2POOL_EXPECT == "accepted":
+        ok = bool(accepted) and not refused and bool(seen["B: share chain named"])
+        check = ("the pool installs the job a Knuth node declares, its coinbase tag naming the pool's "
+                 "share chain after the height; no invalid-coinbase-tag")
+    else:
+        ok = bool(refused) and not accepted
+        check = ("the pool refuses, with invalid-coinbase-tag, a job declared without its share-chain "
+                 "tag (the base before the tag)")
+    row(1012, client, check, ok, seen)
+
+
 def rows(s: dict) -> None:
     for check in (row10_relay_in, row17_rawmempool_verbose, row11_relay_out, pr795_fee_filter,
                   row6_validateaddress, row7_decoderawtransaction, row8_blockchaininfo, row9_chain,
@@ -2914,7 +3092,8 @@ def rows(s: dict) -> None:
                   script_filter_light_client, explorer_p2p_client, vault_wallet_filters, rpa_wallet_filters,
                   wallet_from_peers, node_wallet_from_chain, token_identity_wallet,
                   bloom_filter_light_client, i2p_second_node, serve_second_node, announce_second_node,
-                  compact_blocks_both_ways, row24_mining_protocol, pr874_long_polling):
+                  compact_blocks_both_ways, row24_mining_protocol, pr874_long_polling,
+                  p2pool_declared_jobs):
         try:
             check(s)
         except Exception as error:  # one broken check must not hide the others
@@ -5391,6 +5570,15 @@ def main() -> None:
             b_log = BCHN_B_DIR / "regtest" / "debug.log"
             if b_log.exists():
                 (OUT / "bchn-b-debug.log").write_text(b_log.read_text(errors="replace")[-400000:])
+        if P2POOL_JD:
+            if P2POOL_PROC is not None:
+                P2POOL_PROC.terminate()
+            subprocess.run(["docker", "stop", "-t", "15", "kth-b"], capture_output=True)
+            subprocess.run(["docker", "cp", "kth-b:/data/kth-debug.log", str(OUT / "kth-b-debug.log")],
+                           capture_output=True)
+            for name in ("p2pool.log", "console.log", "config.toml"):
+                if (P2POOL_DIR / name).exists():
+                    (OUT / f"p2pool-{name}").write_text((P2POOL_DIR / name).read_text(errors="replace")[-2000000:])
         RESULTS["setup"].setdefault("kth_log", kth_log(80))
         # kth logs to a file as a daemon; stopped first so what it buffered is written.
         subprocess.run(["docker", "stop", "-t", "15", "kth"], capture_output=True)

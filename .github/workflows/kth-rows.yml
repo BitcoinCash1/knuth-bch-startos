@@ -25,26 +25,26 @@ jobs:
       fail-fast: false
       matrix:
         include:
-        # #993 (JD upstreams through net.proxy and I2P) with the ported #832
-        # and the rebuilt #808 merged in (test/m993-port at 9a2e944f): with
-        # sv2, SOCKS5 and I2P, their suites and the end-to-end rows; without
-        # them, the default build. The coinbase tag rows run from 99d8123.
-          - name: m993-features
-            branch: test/m993-port
+        # The share-chain coinbase tag in JD jobs, against P2Pool v2 on kth:
+        # P2Pool (CyberAshven/BitcoinCash-p2poolv2 alpha, pinned) runs on this
+        # kth alone, and a second kth declares its templates to it with its JD
+        # client. test/declared-pool-tag (cc14583f) writes the tag and the
+        # pool installs its jobs; its base test/m1012-port (c833c398) writes
+        # none and the pool refuses them with invalid-coinbase-tag.
+          - name: mtag-p2pool
+            branch: test/declared-pool-tag
             gcc: '16'
-            options: -o sv2=True -o socks5=True -o i2p=True
-            targets: kth_infrastructure_sv2_test kth_node_sv2_test kth_network_i2p_test kth_node_i2p_test kth_network_socks5_test kth_node_socks5_test
-            suites: kth_infrastructure_sv2_test kth_node_sv2_test kth_network_i2p_test kth_node_i2p_test kth_network_socks5_test kth_node_socks5_test
-            network: true
-            infrastructure: true
+            options: -o sv2=True
             sv2: true
-            noise: true
-            sv2_mining: true
-            e2e: true
-          - name: m993-default
-            branch: test/m993-port
+            p2pool_jd: true
+            p2pool_expect: accepted
+          - name: m1012-p2pool
+            branch: test/m1012-port
             gcc: '16'
-            e2e: false
+            options: -o sv2=True
+            sv2: true
+            p2pool_jd: true
+            p2pool_expect: refused
 
     name: kth ${{ matrix.name }}
     runs-on: ubuntu-latest
@@ -356,6 +356,18 @@ jobs:
           git -C sv2-apps checkout --quiet ffad32eb11128b8e3cf9ff20604480c11e5cbfab
           cargo build --release --locked --manifest-path sv2-apps/Cargo.toml -p integration_tests_sv2 --bin mining_device
         shell: bash
+      # P2Pool v2 for the declared-jobs rows, from its own lock file and
+      # toolchain file (rustup installs the pinned toolchain).
+      - name: Build P2Pool v2 (pinned)
+        if: matrix.p2pool_jd
+        run: |
+          sudo apt-get install -y -qq build-essential clang cmake libbz2-dev liblz4-dev libsnappy-dev             libssl-dev libzmq3-dev libzstd-dev pkg-config zlib1g-dev >/dev/null
+          git clone --quiet https://github.com/CyberAshven/BitcoinCash-p2poolv2.git p2pool
+          git -C p2pool checkout --quiet a4ca5d252fbb0eb9e5f07433bf1a2f752859d25c
+          cd p2pool
+          cargo build --release --locked -p p2poolv2_node --bin p2poolv2
+          ls -l target/release/p2poolv2
+        shell: bash
       - name: Build the Neutrino wallet client
         if: matrix.neutrino
         run: |
@@ -433,6 +445,9 @@ jobs:
           KTH_STALL: ${{ matrix.stall && '1' || '0' }}
           KTH_LONG: ${{ matrix.long || '0' }}
           KTH_NODE_WALLET: ${{ matrix.node_wallet && '1' || '0' }}
+          KTH_P2POOL_JD: ${{ matrix.p2pool_jd && '1' || '0' }}
+          KTH_P2POOL_BIN: ${{ format('{0}/p2pool/target/release/p2poolv2', github.workspace) }}
+          KTH_P2POOL_EXPECT: ${{ matrix.p2pool_expect || 'accepted' }}
         shell: bash
       - uses: actions/upload-artifact@v7
         if: always()
