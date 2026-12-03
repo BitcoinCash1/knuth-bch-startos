@@ -25,34 +25,25 @@ jobs:
       fail-fast: false
       matrix:
         include:
-        # The share-chain coinbase tag in JD jobs, against P2Pool v2 on kth:
-        # P2Pool (CyberAshven/BitcoinCash-p2poolv2 alpha, pinned) runs on this
-        # kth alone, and a second kth declares its templates to it with its JD
-        # client. test/declared-pool-tag (cc14583f) writes the tag and the
-        # pool installs its jobs; its base test/m1012-port (c833c398) writes
-        # none and the pool refuses them with invalid-coinbase-tag. Again from
-        # 54e0520 with e2e set: an unset value compares equal to false, so
-        # that run skipped the end-to-end steps. The #807 rows run from a388433.
-          - name: mtag-p2pool
-            branch: test/declared-pool-tag
+        # The shared console rows of k-nuth/kth#807 again: a shared
+        # libinfrastructure does not link at master, since
+        # variable_uint_size is defined in both message_tools.cpp and
+        # messages.cpp. test/807-review-shared (381fe16a, at 0517d6c7) and
+        # test/807-base-shared (ce8fe608, at 35db2af7) each build that
+        # function once (a test-only commit), so the link reaches the node
+        # library and the console. The P2Pool rows run from 17950e8.
+          - name: r807-shared
+            branch: test/807-review-shared
             gcc: '16'
-            options: -o sv2=True
-            sv2: true
-            noise: true
-            sv2_mining: true
-            e2e: true
-            p2pool_jd: true
-            p2pool_expect: accepted
-          - name: m1012-p2pool
-            branch: test/m1012-port
+            options: -o sv2=True -o shared=True
+            only_targets: node-exe
+            e2e: false
+          - name: b807-shared
+            branch: test/807-base-shared
             gcc: '16'
-            options: -o sv2=True
-            sv2: true
-            noise: true
-            sv2_mining: true
-            e2e: true
-            p2pool_jd: true
-            p2pool_expect: refused
+            options: -o sv2=True -o shared=True
+            only_targets: node-exe
+            e2e: false
 
     name: kth ${{ matrix.name }}
     runs-on: ubuntu-latest
