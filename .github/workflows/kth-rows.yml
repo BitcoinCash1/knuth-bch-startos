@@ -25,36 +25,18 @@ jobs:
       fail-fast: false
       matrix:
         include:
-        # #807 with master 3602bc73 merged in and the second review's changes
-        # (test/807-noise-1 at 35db2af7). With sv2 and Noise on: the Noise ciphers' and
-        # Stratum V2 suites, kth's node and infrastructure suites, and rows 21
-        # to 23 through SRI's noise_sv2 (the handshake, templates, a client
-        # silent after the handshake closed at the setup timeout, a malformed
-        # authority key refused by the parser, an unusable key file refused
-        # before the database opens, and a certificate signed offline with kth
-        # --sv2-sign-certificate serving SRI's client). With sv2 on and Noise left at its
-        # default: rows 21 and 23 in plaintext. Without sv2: the default build
-        # and its suites.
-          - name: n807-noise
-            branch: test/807-noise-1
+        # Point A of the second review of #807: its test alone on bc6ef998, the
+        # commit before the fix (test/807-a-before 53c1f4b2). Expected to fail:
+        # with no authority key file and a pinned key, that commit creates both
+        # keys. Only that test case of kth_node_sv2_test runs.
+          - name: n807-a-before
+            branch: test/807-a-before
             gcc: '16'
             options: -o sv2=True
-            targets: kth_infrastructure_sv2_test kth_node_sv2_test
-            suites: kth_infrastructure_sv2_test kth_node_sv2_test
-            infrastructure: true
+            targets: kth_node_sv2_test
+            suites: kth_node_sv2_test
+            filter: "'Noise with a pinned authority key needs its key file and creates nothing without it'"
             sv2: true
-            noise: true
-            e2e: true
-          - name: n807-plaintext
-            branch: test/807-noise-1
-            gcc: '16'
-            options: -o sv2=True
-            sv2: true
-            e2e: true
-          - name: n807-default
-            branch: test/807-noise-1
-            gcc: '16'
-            infrastructure: true
             e2e: false
     name: kth ${{ matrix.name }}
     runs-on: ubuntu-latest
@@ -236,7 +218,7 @@ jobs:
             echo "test binary: $TEST"
             if [ -z "$TEST" ]; then echo "$SUITE exit 127" | tee -a test-status.txt; continue; fi
             set +e
-            docker run --rm --platform linux/amd64 -v "$PWD/kth-src:/src" -w "/src/$(dirname "${TEST#kth-src/}")" "$IMAGE"               bash -c "timeout --kill-after=30 1800 ./$SUITE --reporter compact" > "$SUITE.log" 2>&1
+            docker run --rm --platform linux/amd64 -v "$PWD/kth-src:/src" -w "/src/$(dirname "${TEST#kth-src/}")" "$IMAGE"               bash -c "timeout --kill-after=30 1800 ./$SUITE ${{ matrix.filter }} --reporter compact" > "$SUITE.log" 2>&1
             rc=$?
             set -e
             tail -n 40 "$SUITE.log"
