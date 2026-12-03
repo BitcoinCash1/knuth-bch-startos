@@ -25,50 +25,34 @@ jobs:
       fail-fast: false
       matrix:
         include:
-        # Master e48d8496 merged into the PRs GitHub shows as conflicting, each
-        # on test/m<PR>-e48d8496 on the fork. #805 (SHV): domain, blockchain,
-        # network and node suites. #1007 and #1009 (RPC): blockchain and node.
-        # #1089 (its parser now returns the refusal of master with the id),
-        # and #1090 and #1091 on it: the wallet suites with the options of
-        # their earlier rows, the C API suites for #1090.
-          - name: m805
-            branch: test/m805-e48d8496
+        # #817 (Mining Protocol) on the rebuilt #807 (35db2af7) and master
+        # e48d8496, on test/m817-e48d8496 at b7ada79d. With sv2 and Noise on:
+        # the Stratum V2 suites, the node and infrastructure suites, and the
+        # end-to-end rows with SRI's mining_device on a Mining channel. With
+        # sv2 on and Noise left at its default: the same rows in plaintext.
+        # Without sv2: the default build, which leaves the Mining Protocol out.
+          - name: m817-noise
+            branch: test/m817-e48d8496
             gcc: '16'
-            domain: true
-            blockchain: true
-            network: true
-            e2e: false
-          - name: m1007
-            branch: test/m1007-e48d8496
+            options: -o sv2=True
+            targets: kth_infrastructure_sv2_test kth_node_sv2_test
+            suites: kth_infrastructure_sv2_test kth_node_sv2_test
+            infrastructure: true
+            sv2: true
+            noise: true
+            sv2_mining: true
+            e2e: true
+          - name: m817-plaintext
+            branch: test/m817-e48d8496
             gcc: '16'
-            blockchain: true
-            e2e: false
-          - name: m1009
-            branch: test/m1009-e48d8496
+            options: -o sv2=True
+            sv2: true
+            sv2_mining: true
+            e2e: true
+          - name: m817-default
+            branch: test/m817-e48d8496
             gcc: '16'
-            blockchain: true
-            e2e: false
-          - name: m1089
-            branch: test/m1089-e48d8496
-            gcc: '16'
-            options: -o neutrino=True -o wallet=True
-            targets: kth_node_wallet_test
-            suites: kth_node_wallet_test
-            e2e: false
-          - name: m1090
-            branch: test/m1090-e48d8496
-            gcc: '16'
-            options: -o neutrino=True -o wallet=True
-            targets: kth_node_wallet_test kth_capi_wallet_test
-            suites: kth_node_wallet_test kth_capi_wallet_test
-            capi: true
-            e2e: false
-          - name: m1091
-            branch: test/m1091-e48d8496
-            gcc: '16'
-            options: -o neutrino=True -o wallet=True
-            targets: kth_node_wallet_test
-            suites: kth_node_wallet_test
+            infrastructure: true
             e2e: false
     name: kth ${{ matrix.name }}
     runs-on: ubuntu-latest
