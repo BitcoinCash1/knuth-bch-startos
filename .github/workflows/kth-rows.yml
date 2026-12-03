@@ -25,23 +25,24 @@ jobs:
       fail-fast: false
       matrix:
         include:
-        # The share-chain coinbase tag in declared jobs, on the ported #1012
-        # (test/declared-pool-tag at cc14583f): with sv2 and Noise, the
-        # Stratum V2 suites and the end-to-end rows; without sv2, the default
-        # build. The #833 rows run from 9cc2d63, #834, #835 and #1012 from d9be7d3.
-          - name: mtag-noise
-            branch: test/declared-pool-tag
+        # #993 (JD upstreams through net.proxy and I2P) with the ported #832
+        # and the rebuilt #808 merged in (test/m993-port at 9a2e944f): with
+        # sv2, SOCKS5 and I2P, their suites and the end-to-end rows; without
+        # them, the default build. The coinbase tag rows run from 99d8123.
+          - name: m993-features
+            branch: test/m993-port
             gcc: '16'
-            options: -o sv2=True
-            targets: kth_infrastructure_sv2_test kth_node_sv2_test
-            suites: kth_infrastructure_sv2_test kth_node_sv2_test
+            options: -o sv2=True -o socks5=True -o i2p=True
+            targets: kth_infrastructure_sv2_test kth_node_sv2_test kth_network_i2p_test kth_node_i2p_test kth_network_socks5_test kth_node_socks5_test
+            suites: kth_infrastructure_sv2_test kth_node_sv2_test kth_network_i2p_test kth_node_i2p_test kth_network_socks5_test kth_node_socks5_test
+            network: true
             infrastructure: true
             sv2: true
             noise: true
             sv2_mining: true
             e2e: true
-          - name: mtag-default
-            branch: test/declared-pool-tag
+          - name: m993-default
+            branch: test/m993-port
             gcc: '16'
             e2e: false
 
