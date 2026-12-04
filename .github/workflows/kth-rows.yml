@@ -9,9 +9,9 @@ name: kth rows from #773, build, tests and client checks
 # check of its row. It runs when this file changes, or by hand.
 on:
   push:
-    # The SV2 queue ported onto the stack on k-nuth/kth master e48d8496
-    # (test/m1204-* on the fork): every push of this file on this branch.
-    branches: [e2e/m1204-ports]
+    # k-nuth/kth#207: token and NFT send templates on master e48d8496
+    # (test/wallet-207 on the fork): every push of this file on this branch.
+    branches: [e2e/wallet-207]
     paths: [.github/workflows/kth-rows.yml]
   workflow_dispatch:
 
@@ -25,31 +25,15 @@ jobs:
       fail-fast: false
       matrix:
         include:
-        # #879, #880 and #881 merged onto the current head of the PR each builds
-        # on (#835 with #834's payout layout, #817, #833), which were ported
-        # onto master e48d8496: SV2 is built only with the Conan option sv2,
-        # and its tests are kth_node_sv2_test. Each row builds kth with it and
-        # runs kth's node suite and the SV2 suite; no client e2e.
-          - name: m879-tdp-large-templates
-            branch: test/m1204-879
+        # #207 (create_token_tx_template, create_nft_tx_template and the #206
+        # change fix) on master e48d8496: kth's domain suite, with the new
+        # template cases, and its node suite, with the case that signs what
+        # the templates build and submits it to a regtest mempool; no client
+        # e2e.
+          - name: w207-token-send
+            branch: test/wallet-207
             gcc: '16'
-            options: -o sv2=True
-            targets: kth_node_sv2_test
-            suites: kth_node_sv2_test
-            e2e: false
-          - name: m880-fee-refresh
-            branch: test/m1204-880
-            gcc: '16'
-            options: -o sv2=True
-            targets: kth_node_sv2_test
-            suites: kth_node_sv2_test
-            e2e: false
-          - name: m881-worker-hashrate
-            branch: test/m1204-881
-            gcc: '16'
-            options: -o sv2=True
-            targets: kth_node_sv2_test
-            suites: kth_node_sv2_test
+            domain: true
             e2e: false
 
     name: kth ${{ matrix.name }}
