@@ -25,12 +25,13 @@ jobs:
       fail-fast: false
       matrix:
         include:
-        # The share-chain coinbase tag in JD jobs, against P2Pool v2 on kth:
-        # m1012-p2pool only (test/m1012-port writes no tag; the pool must
-        # refuse its jobs with invalid-coinbase-tag). Its two runs from c22180c
-        # stopped installing P2Pool's build packages: the runner's package
-        # lists named packages the mirror no longer has. mtag-p2pool passed
-        # there, 52 of 52, twice.
+        # The coinbase tag never refused, against P2Pool v2 2bc0c5b6 (PR #233),
+        # which accepts a declared job whatever its tag. m1012-p2pool:
+        # test/m1012-port (59a6a967) cuts sv2.coinbase_tag to fit and writes no
+        # share-chain tag; at a4ca5d25 the pool refused its jobs (run
+        # 47222926228), now it installs them. mtag-p2pool:
+        # test/declared-pool-tag (888ae344) writes the tag, its operator line
+        # cut to fit or Unknown.
           - name: m1012-p2pool
             branch: test/m1012-port
             gcc: '16'
@@ -40,7 +41,17 @@ jobs:
             sv2_mining: true
             e2e: true
             p2pool_jd: true
-            p2pool_expect: refused
+            p2pool_expect: accepted
+          - name: mtag-p2pool
+            branch: test/declared-pool-tag
+            gcc: '16'
+            options: -o sv2=True
+            sv2: true
+            noise: true
+            sv2_mining: true
+            e2e: true
+            p2pool_jd: true
+            p2pool_expect: accepted
 
     name: kth ${{ matrix.name }}
     runs-on: ubuntu-latest
@@ -381,7 +392,7 @@ jobs:
           sudo apt-get update -qq
           sudo apt-get install -y -qq build-essential clang cmake libbz2-dev liblz4-dev libsnappy-dev             libssl-dev libzmq3-dev libzstd-dev pkg-config zlib1g-dev >/dev/null
           git clone --quiet https://github.com/CyberAshven/BitcoinCash-p2poolv2.git p2pool
-          git -C p2pool checkout --quiet a4ca5d252fbb0eb9e5f07433bf1a2f752859d25c
+          git -C p2pool checkout --quiet 2bc0c5b6fc342845d7ef0f7ffc9e9899cd54c0b9
           cd p2pool
           cargo build --release --locked -p p2poolv2_node --bin p2poolv2
           ls -l target/release/p2poolv2
