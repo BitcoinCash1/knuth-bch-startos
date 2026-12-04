@@ -378,7 +378,7 @@ jobs:
       # whose system libraries they link to.
       - name: Name the runner image for the build caches
         if: matrix.sv2_mining || matrix.p2pool_jd
-        id: image
+        id: runner-image
         run: echo "os=$ImageOS" >> "$GITHUB_OUTPUT"
         shell: bash
       - name: Restore SRI's mining_device
@@ -387,7 +387,7 @@ jobs:
         uses: actions/cache/restore@v6
         with:
           path: sv2-apps/target/release/mining_device
-          key: sv2-mining-device-${{ env.SV2_APPS_REF }}-${{ steps.image.outputs.os }}
+          key: sv2-mining-device-${{ env.SV2_APPS_REF }}-${{ steps.runner-image.outputs.os }}
       - name: Build SRI's mining_device (sv2-apps, pinned)
         if: matrix.sv2_mining && steps.mining-device.outputs.cache-hit != 'true'
         run: |
@@ -409,7 +409,7 @@ jobs:
         uses: actions/cache/restore@v6
         with:
           path: p2pool/target/release/p2poolv2
-          key: p2poolv2-${{ env.P2POOL_REF }}-${{ steps.image.outputs.os }}
+          key: p2poolv2-${{ env.P2POOL_REF }}-${{ steps.runner-image.outputs.os }}
       # P2Pool v2 for the declared-jobs rows, from its own lock file and
       # toolchain file (rustup installs the pinned toolchain). The package
       # lists are read first: the runner image's own can name packages the
