@@ -133,13 +133,18 @@ MINING_DEVICE = os.environ.get("KTH_MINING_DEVICE") or "sv2-apps/target/release/
 # KTH_P2POOL_JD=1: a P2Pool v2 node (KTH_P2POOL_BIN) runs on kth as its only
 # node, and a second kth declares its own template to it with its Job
 # Declaration client. A pool that runs a share chain names it in the coinbase
-# tag of its jobs and refuses a declared job unless the declared scriptSig
-# carries a tag naming the same chain (invalid-coinbase-tag).
-# KTH_P2POOL_EXPECT is "accepted" for a kth that writes that tag and "refused"
-# for one that does not (the base it is compared with).
+# tag of its jobs; P2Pool v2 up to a4ca5d25 refuses a declared job unless the
+# declared scriptSig carries a tag naming the same chain (invalid-coinbase-tag),
+# and from 2bc0c5b6 (PR #233) it installs the job and warns that explorers will
+# not attribute its blocks to the chain. KTH_P2POOL_EXPECT is "accepted" for a
+# kth that writes that tag, "accepted-untagged" for one that does not against a
+# pool that installs such jobs, and "refused" for one that does not against a
+# pool that refuses them. KTH_JD_COINBASE_TAG is the declaring node's
+# sv2.coinbase_tag; one longer than 40 bytes shows it cut, not refused.
 P2POOL_JD = os.environ.get("KTH_P2POOL_JD") == "1"
 P2POOL_BIN = os.environ.get("KTH_P2POOL_BIN") or "p2pool/target/release/p2poolv2"
 P2POOL_EXPECT = os.environ.get("KTH_P2POOL_EXPECT") or "accepted"
+P2POOL_JD_TAG = os.environ.get("KTH_JD_COINBASE_TAG") or "kth-e2e"
 P2POOL_DIR = Path("/tmp/p2pool-jd")
 P2POOL_SV2 = ("127.0.0.1", 18460)
 P2POOL_PROC: subprocess.Popen | None = None
@@ -3031,7 +3036,7 @@ port = 18462
     subprocess.run(["docker", "rm", "-f", "kth-b"], capture_output=True)
     start_kth_b("127.0.0.1:18444",
                 "--sv2.enabled", "true", "--sv2.bind", "127.0.0.1", "--sv2.port", "18463",
-                "--sv2.coinbase_tag", "kth-e2e",
+                "--sv2.coinbase_tag", P2POOL_JD_TAG,
                 "--sv2.mining.enabled", "true", "--sv2.mining.address", payout,
                 "--sv2.jd.enabled", "true",
                 "--sv2.jd.mining_address", f"{P2POOL_SV2[0]}:{P2POOL_SV2[1]}",
@@ -3049,7 +3054,7 @@ port = 18462
     while time.monotonic() < deadline:
         accepted = kth_log_lines("kth-b", r"Pool accepted local template")
         refused = pool_lines(r"Rejected SV2 custom job|invalid-coinbase-tag")
-        if (P2POOL_EXPECT == "accepted" and accepted) or (P2POOL_EXPECT == "refused" and refused):
+        if (P2POOL_EXPECT.startswith("accepted") and accepted) or (P2POOL_EXPECT == "refused" and refused):
             break
         # A new tip gives B a template to declare once both nodes are on it.
         b_height = (call(KTH_B, "getblockchaininfo")[0] or {}).get("blocks", -1)
@@ -3063,17 +3068,30 @@ port = 18462
     seen["blocks mined for new templates"] = mined
     seen["B height"] = (call(KTH_B, "getblockchaininfo")[0] or {}).get("blocks")
     seen["A height"] = call(KTH, "getblockcount")[0]
+    seen["sv2.coinbase_tag"] = f"{P2POOL_JD_TAG!r}, {len(P2POOL_JD_TAG.encode())} bytes"
+    seen["B: tag cut"] = kth_log_lines("kth-b", r"sv2\.coinbase_tag is \d+ bytes", 2)
     seen["B: share chain named"] = kth_log_lines("kth-b", r"names share chain", 2)
-    seen["B: operator line"] = kth_log_lines("kth-b", r"operator line stays empty", 2)
+    seen["B: operator line"] = kth_log_lines("kth-b", r"does not fit a share-chain tag line", 2)
     seen["B: accepted"] = accepted[:3]
     seen["B: refused"] = kth_log_lines("kth-b", r"invalid-coinbase-tag|continuing solo mining", 4)
     seen["pool: refused"] = refused[:4]
+    seen["pool: not attributed"] = pool_lines(r"will not attribute", 2)
     seen["pool: other refusals"] = pool_lines(r"invalid-custom-job|stale-chain-tip|template-unavailable|"
                                               r"donation-mismatch|Refusing SV2 channel|Closing SV2", 4)
+    # A tag longer than the 40 bytes a coinbase leaves it is cut, and the node says so.
+    long_tag = len(P2POOL_JD_TAG.strip().encode()) > 40
+    tag_ok = bool(seen["B: tag cut"]) if long_tag else True
     if P2POOL_EXPECT == "accepted":
-        ok = bool(accepted) and not refused and bool(seen["B: share chain named"])
+        ok = (bool(accepted) and not refused and bool(seen["B: share chain named"])
+              and not seen["pool: not attributed"] and tag_ok)
         check = ("the pool installs the job a Knuth node declares, its coinbase tag naming the pool's "
-                 "share chain after the height; no invalid-coinbase-tag")
+                 "share chain after the height; no invalid-coinbase-tag"
+                 + ("; sv2.coinbase_tag cut to the operator line, not refused" if long_tag else ""))
+    elif P2POOL_EXPECT == "accepted-untagged":
+        ok = bool(accepted) and not refused and bool(seen["pool: not attributed"]) and tag_ok
+        check = ("the pool installs a job declared without its share-chain tag and warns that explorers "
+                 "will not attribute its blocks; no invalid-coinbase-tag"
+                 + ("; sv2.coinbase_tag cut to 40 bytes, not refused" if long_tag else ""))
     else:
         ok = bool(refused) and not accepted
         check = ("the pool refuses, with invalid-coinbase-tag, a job declared without its share-chain "

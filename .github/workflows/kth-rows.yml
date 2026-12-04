@@ -26,12 +26,14 @@ jobs:
       matrix:
         include:
         # The coinbase tag never refused, against P2Pool v2 2bc0c5b6 (PR #233),
-        # which accepts a declared job whatever its tag. m1012-p2pool:
-        # test/m1012-port (59a6a967) cuts sv2.coinbase_tag to fit and writes no
-        # share-chain tag; at a4ca5d25 the pool refused its jobs (run
-        # 47222926228), now it installs them. mtag-p2pool:
-        # test/declared-pool-tag (888ae344) writes the tag, its operator line
-        # cut to fit or Unknown.
+        # which accepts a declared job whatever its tag. Both nodes declare with
+        # a 64-byte sv2.coinbase_tag with two spaces at each end, which the bases
+        # refused at startup. m1012-p2pool: test/m1012-port (59a6a967) cuts it
+        # to 40 bytes and writes no share-chain tag; at a4ca5d25 the pool
+        # refused its jobs (run 47222926228), now it installs them and warns.
+        # mtag-p2pool: test/declared-pool-tag (f6bad6a7) writes the share-chain
+        # tag, sv2.coinbase_tag cut to its 24-character operator line and the
+        # node line filled from the build.
           - name: m1012-p2pool
             branch: test/m1012-port
             gcc: '16'
@@ -41,7 +43,8 @@ jobs:
             sv2_mining: true
             e2e: true
             p2pool_jd: true
-            p2pool_expect: accepted
+            p2pool_expect: accepted-untagged
+            jd_coinbase_tag: '  kth-e2e node of the CyberAshven Knuth harness on a GitHub runner  '
           - name: mtag-p2pool
             branch: test/declared-pool-tag
             gcc: '16'
@@ -52,6 +55,7 @@ jobs:
             e2e: true
             p2pool_jd: true
             p2pool_expect: accepted
+            jd_coinbase_tag: '  kth-e2e node of the CyberAshven Knuth harness on a GitHub runner  '
 
     name: kth ${{ matrix.name }}
     runs-on: ubuntu-latest
@@ -477,6 +481,7 @@ jobs:
           KTH_P2POOL_JD: ${{ matrix.p2pool_jd && '1' || '0' }}
           KTH_P2POOL_BIN: ${{ format('{0}/p2pool/target/release/p2poolv2', github.workspace) }}
           KTH_P2POOL_EXPECT: ${{ matrix.p2pool_expect || 'accepted' }}
+          KTH_JD_COINBASE_TAG: ${{ matrix.jd_coinbase_tag || '' }}
         shell: bash
       - uses: actions/upload-artifact@v7
         if: always()
