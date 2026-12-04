@@ -9,9 +9,9 @@ name: kth rows from #773, build, tests and client checks
 # check of its row. It runs when this file changes, or by hand.
 on:
   push:
-    # k-nuth/kth#807 after k-nuth/kth master 3602bc73 was merged into it
-    # (test/807-* on the fork): every push of this file on this branch.
-    branches: [e2e/807-noise]
+    # The SV2 queue ported onto the stack on k-nuth/kth master e48d8496
+    # (test/m1204-* on the fork): every push of this file on this branch.
+    branches: [e2e/m1204-ports]
     paths: [.github/workflows/kth-rows.yml]
   workflow_dispatch:
 
@@ -25,29 +25,32 @@ jobs:
       fail-fast: false
       matrix:
         include:
-        # The share-chain tag with the operator line cut last, against P2Pool v2
-        # 1ff1e56f (PR #236 on #233), whose tag rules are a shared crate: the
-        # node line is filled first and the operator line takes what it leaves
-        # of 64 bytes, at least 24 characters. mtag-p2pool: test/declared-pool-
-        # tag (e402c205) follows the same rules and runs kth_node_sv2_test,
-        # whose tag tests read a copy of the crate's examples. It declares with
-        # a 64-byte sv2.coinbase_tag with two spaces at each end, which the node
-        # cuts to the operator line and the pool installs with no warning.
-        # m1012-p2pool is unchanged since run 47299154786.
-          - name: mtag-p2pool
-            branch: test/declared-pool-tag
+        # #879, #880 and #881 merged onto the current head of the PR each builds
+        # on (#835 with #834's payout layout, #817, #833), which were ported
+        # onto master e48d8496: SV2 is built only with the Conan option sv2,
+        # and its tests are kth_node_sv2_test. Each row builds kth with it and
+        # runs kth's node suite and the SV2 suite; no client e2e.
+          - name: m879-tdp-large-templates
+            branch: test/m1204-879
             gcc: '16'
             options: -o sv2=True
             targets: kth_node_sv2_test
             suites: kth_node_sv2_test
-            no_node_suite: true
-            sv2: true
-            noise: true
-            sv2_mining: true
-            e2e: true
-            p2pool_jd: true
-            p2pool_expect: accepted
-            jd_coinbase_tag: '  kth-e2e node of the CyberAshven Knuth harness on a GitHub runner  '
+            e2e: false
+          - name: m880-fee-refresh
+            branch: test/m1204-880
+            gcc: '16'
+            options: -o sv2=True
+            targets: kth_node_sv2_test
+            suites: kth_node_sv2_test
+            e2e: false
+          - name: m881-worker-hashrate
+            branch: test/m1204-881
+            gcc: '16'
+            options: -o sv2=True
+            targets: kth_node_sv2_test
+            suites: kth_node_sv2_test
+            e2e: false
 
     name: kth ${{ matrix.name }}
     runs-on: ubuntu-latest
