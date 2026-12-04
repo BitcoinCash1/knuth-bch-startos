@@ -68,6 +68,8 @@ jobs:
       HUB_IMAGE: kthnode/gcc16-ubuntu24.04@sha256:cde0d8a8b911ba290e4019fa4fac81723c7cae93cd864e509fd93a7c05d25dfe
       # Copies of BCHN, the toolchains and kth's Conan packages (ci-deps.yml).
       CI_DEPS: ghcr.io/bitcoincash1/knuth-ci-deps
+      # SRI's mining_device is built from this sv2-apps commit.
+      SV2_APPS_REF: ffad32eb11128b8e3cf9ff20604480c11e5cbfab
     steps:
       - uses: actions/checkout@v7
         with:
@@ -264,12 +266,27 @@ jobs:
           tar xzf "$TARBALL"
           echo "$PWD/bitcoin-cash-node-29.2.0/bin" >> "$GITHUB_PATH"
         shell: bash
-      - name: Fetch SRI's mining_device (sv2-apps, pinned)
+      # The cache keys of the pinned Rust builds also name the runner image,
+      # whose system libraries they link to. The mining_device key also names
+      # the patch below, which changes what is built.
+      - name: Name the runner image for the build caches
         if: ${{ !matrix.proposals }}
+        id: runner-image
+        run: echo "os=$ImageOS" >> "$GITHUB_OUTPUT"
+        shell: bash
+      - name: Restore SRI's mining_device
+        if: ${{ !matrix.proposals }}
+        id: mining-device
+        uses: actions/cache/restore@v6
+        with:
+          path: sv2-apps/target/release/mining_device
+          key: jd-mining-device-${{ env.SV2_APPS_REF }}-${{ hashFiles('scripts/patch_mining_device.py') }}-${{ steps.runner-image.outputs.os }}
+      - name: Fetch SRI's mining_device (sv2-apps, pinned)
+        if: ${{ !matrix.proposals && steps.mining-device.outputs.cache-hit != 'true' }}
         run: |
           sudo apt-get install -y -qq capnproto libcapnp-dev >/dev/null
           git clone --quiet https://github.com/stratum-mining/sv2-apps.git sv2-apps
-          git -C sv2-apps checkout --quiet ffad32eb11128b8e3cf9ff20604480c11e5cbfab
+          git -C sv2-apps checkout --quiet "$SV2_APPS_REF"
         shell: bash
       # TEST ONLY. SRI's mining_device searches one 2^32 nonce space per job:
       # mine() never rolls ntime or version. kth accepts ntime up to two hours
@@ -278,16 +295,23 @@ jobs:
       # todo!() that panics when kth hands it the pool's extranonce prefix.
       # Patch the pinned tree, then build it.
       - name: Patch mining_device ntime roll and extranonce prefix (test only)
-        if: ${{ !matrix.proposals }}
+        if: ${{ !matrix.proposals && steps.mining-device.outputs.cache-hit != 'true' }}
         run: python3 scripts/patch_mining_device.py sv2-apps/integration-tests/lib/mining_device/mod.rs
         shell: bash
       - name: Build SRI's mining_device (sv2-apps, pinned)
-        if: ${{ !matrix.proposals }}
+        if: ${{ !matrix.proposals && steps.mining-device.outputs.cache-hit != 'true' }}
         run: cargo build --release --locked --manifest-path sv2-apps/Cargo.toml -p integration_tests_sv2 --bin mining_device
         shell: bash
+      - name: Keep SRI's mining_device
+        if: ${{ !matrix.proposals && steps.mining-device.outputs.cache-hit != 'true' }}
+        uses: actions/cache/save@v6
+        with:
+          path: sv2-apps/target/release/mining_device
+          key: ${{ steps.mining-device.outputs.cache-primary-key }}
       # A branch name, or a full commit id such as the one a live node runs.
       - name: Fetch BCH P2Pool ${{ matrix.p2pool }}
         if: ${{ !matrix.proposals }}
+        id: p2pool-src
         run: |
           REF="${{ matrix.p2pool }}"
           URL=https://github.com/CyberAshven/BitcoinCash-p2poolv2.git
@@ -299,7 +323,21 @@ jobs:
             git clone --depth 1 --branch "$REF" "$URL" p2pool
           fi
           git -C p2pool log -1 --format='%H %s' | tee p2pool-commit.txt
+          echo "commit=$(git -C p2pool rev-parse HEAD)" >> "$GITHUB_OUTPUT"
         shell: bash
+      # The release binaries of that commit, built once per commit and runner
+      # image. A branch name is keyed on the commit it named at fetch time.
+      - name: Restore BCH P2Pool
+        if: ${{ !matrix.proposals }}
+        id: p2pool-bin
+        uses: actions/cache/restore@v6
+        with:
+          path: |
+            p2pool/target/release/p2poolv2
+            p2pool/target/release/p2poolv2_cli
+          key: jd-p2poolv2-${{ steps.p2pool-src.outputs.commit }}-${{ steps.runner-image.outputs.os }}
+      # The packages are installed with a cached build too, for the libraries
+      # the node links to.
       - name: Build BCH P2Pool
         if: ${{ !matrix.proposals }}
         run: |
@@ -318,11 +356,23 @@ jobs:
             pkg-config \
             zlib1g-dev \
             ca-certificates
-          # Run from the clone so rustup reads rust-toolchain.toml. -p builds
-          # p2poolv2 and p2poolv2_cli; the workspace release profile is fat LTO.
-          cd p2pool
-          cargo build --release --locked -p p2poolv2_node
+          if [ "${{ steps.p2pool-bin.outputs.cache-hit }}" = "true" ]; then
+            echo "BCH P2Pool ${{ steps.p2pool-src.outputs.commit }} from the Actions cache"
+          else
+            # Run from the clone so rustup reads rust-toolchain.toml. -p builds
+            # p2poolv2 and p2poolv2_cli; the workspace release profile is fat LTO.
+            (cd p2pool && cargo build --release --locked -p p2poolv2_node)
+          fi
+          ls -l p2pool/target/release/p2poolv2 p2pool/target/release/p2poolv2_cli
         shell: bash
+      - name: Keep BCH P2Pool
+        if: ${{ !matrix.proposals && steps.p2pool-bin.outputs.cache-hit != 'true' }}
+        uses: actions/cache/save@v6
+        with:
+          path: |
+            p2pool/target/release/p2poolv2
+            p2pool/target/release/p2poolv2_cli
+          key: ${{ steps.p2pool-bin.outputs.cache-primary-key }}
       # P2Pool's library tests under stratum::sv2: the Template Distribution
       # client's, which also cover large_templates' messages, and the rest of
       # its SV2 server's. Line tables only, as P2Pool's rust.yml builds its
