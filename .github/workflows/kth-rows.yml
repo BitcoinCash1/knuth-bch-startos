@@ -62,6 +62,11 @@ jobs:
       CCACHE_PREFIX: kth-ccache-${{ matrix.gcc == '16' && 'gcc16-' || '' }}
       # Copies of BCHN, the toolchains and kth's Conan packages (ci-deps.yml).
       CI_DEPS: ghcr.io/bitcoincash1/knuth-ci-deps
+      # The pinned Rust builds of the client rows: SRI's mining_device and
+      # P2Pool v2. Each is kept in the Actions cache under its commit, so a
+      # run builds one again only when its pin changes.
+      SV2_APPS_REF: ffad32eb11128b8e3cf9ff20604480c11e5cbfab
+      P2POOL_REF: 1ff1e56ffe48caeb04e4c94c14408a4b48153461
     steps:
       - uses: actions/checkout@v7
         with:
@@ -369,30 +374,68 @@ jobs:
         if: matrix.noise
         run: cargo build --release --locked --manifest-path scripts/sv2-noise-bridge/Cargo.toml
         shell: bash
-      - name: Build SRI's mining_device (sv2-apps, pinned)
+      # The cache keys of the pinned Rust builds also name the runner image,
+      # whose system libraries they link to.
+      - name: Name the runner image for the build caches
+        if: matrix.sv2_mining || matrix.p2pool_jd
+        id: image
+        run: echo "os=$ImageOS" >> "$GITHUB_OUTPUT"
+        shell: bash
+      - name: Restore SRI's mining_device
         if: matrix.sv2_mining
+        id: mining-device
+        uses: actions/cache/restore@v6
+        with:
+          path: sv2-apps/target/release/mining_device
+          key: sv2-mining-device-${{ env.SV2_APPS_REF }}-${{ steps.image.outputs.os }}
+      - name: Build SRI's mining_device (sv2-apps, pinned)
+        if: matrix.sv2_mining && steps.mining-device.outputs.cache-hit != 'true'
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y -qq capnproto libcapnp-dev >/dev/null
           git clone --quiet https://github.com/stratum-mining/sv2-apps.git sv2-apps
-          git -C sv2-apps checkout --quiet ffad32eb11128b8e3cf9ff20604480c11e5cbfab
+          git -C sv2-apps checkout --quiet "$SV2_APPS_REF"
           cargo build --release --locked --manifest-path sv2-apps/Cargo.toml -p integration_tests_sv2 --bin mining_device
         shell: bash
+      - name: Keep SRI's mining_device
+        if: matrix.sv2_mining && steps.mining-device.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v6
+        with:
+          path: sv2-apps/target/release/mining_device
+          key: ${{ steps.mining-device.outputs.cache-primary-key }}
+      - name: Restore P2Pool v2
+        if: matrix.p2pool_jd
+        id: p2pool
+        uses: actions/cache/restore@v6
+        with:
+          path: p2pool/target/release/p2poolv2
+          key: p2poolv2-${{ env.P2POOL_REF }}-${{ steps.image.outputs.os }}
       # P2Pool v2 for the declared-jobs rows, from its own lock file and
       # toolchain file (rustup installs the pinned toolchain). The package
       # lists are read first: the runner image's own can name packages the
-      # mirror no longer has (krb5 1.22.1-2ubuntu4.1, 2026-12-03).
+      # mirror no longer has (krb5 1.22.1-2ubuntu4.1, 2026-12-03). The
+      # packages are installed with a cached build too, for the libraries the
+      # node links to.
       - name: Build P2Pool v2 (pinned)
         if: matrix.p2pool_jd
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y -qq build-essential clang cmake libbz2-dev liblz4-dev libsnappy-dev             libssl-dev libzmq3-dev libzstd-dev pkg-config zlib1g-dev >/dev/null
-          git clone --quiet https://github.com/CyberAshven/BitcoinCash-p2poolv2.git p2pool
-          git -C p2pool checkout --quiet 1ff1e56ffe48caeb04e4c94c14408a4b48153461
-          cd p2pool
-          cargo build --release --locked -p p2poolv2_node --bin p2poolv2
-          ls -l target/release/p2poolv2
+          if [ "${{ steps.p2pool.outputs.cache-hit }}" = "true" ]; then
+            echo "P2Pool v2 $P2POOL_REF from the Actions cache"
+          else
+            git clone --quiet https://github.com/CyberAshven/BitcoinCash-p2poolv2.git p2pool
+            git -C p2pool checkout --quiet "$P2POOL_REF"
+            (cd p2pool && cargo build --release --locked -p p2poolv2_node --bin p2poolv2)
+          fi
+          ls -l p2pool/target/release/p2poolv2
         shell: bash
+      - name: Keep P2Pool v2
+        if: matrix.p2pool_jd && steps.p2pool.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v6
+        with:
+          path: p2pool/target/release/p2poolv2
+          key: ${{ steps.p2pool.outputs.cache-primary-key }}
       - name: Build the Neutrino wallet client
         if: matrix.neutrino
         run: |
