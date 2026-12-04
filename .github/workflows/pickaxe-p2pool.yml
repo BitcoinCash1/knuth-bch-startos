@@ -1,0 +1,259 @@
+name: Pickaxe SV2 job declaration against BCH P2Pool
+
+# Row p5052 (scripts/jd_pickaxe_p2pool_e2e.py): Pickaxe's Job Declaration
+# client declares templates from kth, its node, to BCH P2Pool on BCHN regtest
+# and asks P2Pool for payout outputs on 0x5052, sending its scriptSig head,
+# its --pool-tag as the operator name and kth's subversion. SRI's
+# mining_device mines on Pickaxe. The row passes when P2Pool credits a share
+# and a block on BCHN pays the PPLNS split, and that block's scriptSig is
+# Pickaxe's head, then one push of the coinbase tag P2Pool writes.
+# kth builds with the Conan option sv2 and #814 merged, so BCHN hears the
+# blocks it takes; only node-exe is built.
+on:
+  push:
+    paths: [.github/workflows/pickaxe-p2pool.yml, scripts/jd_pickaxe_p2pool_e2e.py]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  packages: read
+
+jobs:
+  row:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # Pickaxe #146 1d67ae4 against P2Pool #238 89f4345e: the request
+          # carries the head, the operator name and the node's subversion, and
+          # P2Pool answers with the coinbase prefix. kth is #834 with the
+          # change (test/jd-payout-tag-names, 4c078f7a), as row tag-0x5052.
+          - name: p5052
+            row: p5052
+            kth: test/jd-payout-tag-names
+            p2pool: 89f4345eeadd254d149f48daaeb5bea8d739167b
+            pickaxe: 1d67ae4f035081622e8623aff5949fe7455ce11d
+    name: Pickaxe ${{ matrix.name }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 360
+    env:
+      # The toolchain is this Docker Hub digest; the steps take the repo's copy
+      # of it (ci-deps.yml) when that copy's label carries the same digest.
+      HUB_IMAGE: kthnode/gcc16-ubuntu24.04@sha256:cde0d8a8b911ba290e4019fa4fac81723c7cae93cd864e509fd93a7c05d25dfe
+      CI_DEPS: ghcr.io/bitcoincash1/knuth-ci-deps
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Make room for the build
+        run: sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
+        shell: bash
+      - name: Log in to GHCR
+        continue-on-error: true
+        uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Pick the toolchain image
+        run: |
+          COPY="$CI_DEPS:toolchain-gcc16"
+          IMAGE="$HUB_IMAGE"
+          if docker pull --quiet --platform linux/amd64 "$COPY" \
+            && [ "$(docker inspect --format '{{ index .Config.Labels "org.opencontainers.image.base.digest" }}' "$COPY")" = "${HUB_IMAGE#*@}" ]; then
+            IMAGE="$COPY"
+          else
+            echo "no copy of $HUB_IMAGE in $CI_DEPS; using Docker Hub's"
+            docker rmi "$COPY" >/dev/null 2>&1 || true
+          fi
+          echo "toolchain image: $IMAGE"
+          echo "IMAGE=$IMAGE" >> "$GITHUB_ENV"
+        shell: bash
+      - name: Fetch kth ${{ matrix.kth }}
+        run: |
+          git clone --depth 1 --branch "${{ matrix.kth }}" https://github.com/CyberAshven/kth.git kth-src
+          git -C kth-src log -1 --format='%H %s' | tee kth-commit.txt
+        shell: bash
+      - name: Fetch the kept Conan packages
+        run: |
+          mkdir -p conan2
+          if HASH=$(cat kth-src/conan.lock kth-src/conanfile.py | sha256sum | cut -d' ' -f1); then
+            REF="$CI_DEPS:conan-gcc16-$HASH"
+            if docker pull --quiet "$REF" && id=$(docker create "$REF" /x); then
+              docker cp "$id:/kth-conan.tgz" conan2/kth-conan.tgz || rm -f conan2/kth-conan.tgz
+              docker rm "$id" >/dev/null || true
+            fi
+            docker rmi "$REF" >/dev/null 2>&1 || true
+          fi
+          if [ -f conan2/kth-conan.tgz ]; then
+            echo "Conan packages from $REF"
+          else
+            echo "no kept Conan packages for this lock file; using the actions cache and the registry"
+          fi
+        shell: bash
+      - name: Restore the Conan packages
+        id: restore-conan
+        uses: actions/cache/restore@v6
+        with:
+          path: conan2
+          key: kth-conan2v2-gcc16-${{ hashFiles('kth-src/conan.lock', 'kth-src/conanfile.py') }}
+          restore-keys: |
+            kth-conan2v2-gcc16-
+      # kth-jd.yml builds the same branch with the same options, so its row's
+      # cache has these objects.
+      - name: Restore the compiler cache
+        uses: actions/cache/restore@v6
+        with:
+          path: ccache
+          key: pickaxe-p2pool-ccache-${{ github.run_id }}
+          restore-keys: |
+            pickaxe-p2pool-ccache-
+            kth-jd-ccache-tag-0x5052-
+            kth-jd-ccache-
+      - name: Build kth node-exe in the kth toolchain
+        run: |
+          # Since the SV2 stack was ported onto kth master, SV2 is built only
+          # with the Conan option sv2.
+          SV2_OPTION=""
+          if grep -q -F '"sv2": [True, False]' kth-src/conanfile.py; then SV2_OPTION="-o sv2=True"; fi
+          mkdir -p ccache conan2
+          docker run --rm --platform linux/amd64 -v "$PWD/kth-src:/src" -v "$PWD/ccache:/ccache" \
+            -v "$PWD/conan2:/root/.conan2" -w /src \
+            -e SV2_OPTION="$SV2_OPTION" -e CCACHE_DIR=/ccache -e CCACHE_MAXSIZE=1200M -e CCACHE_BASEDIR=/src "$IMAGE" \
+            bash -euo pipefail -c '
+              LAUNCH=""
+              if command -v ccache >/dev/null || (apt-get update -qq && apt-get install -y -qq ccache >/dev/null); then
+                LAUNCH="-DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache"
+                ccache -z
+              fi
+              pip install --no-cache-dir --upgrade "conan>=2.25,<3" "kthbuild>=4,<5"
+              conan profile detect --force
+              printf "core.net.http:max_retries=8\ncore.net.http:timeout=60\n" >> "$(conan config home)/global.conf"
+              conan remote add kth https://packages.kth.cash/api/ --force
+              if [ -f /root/.conan2/kth-conan.tgz ]; then
+                conan cache restore /root/.conan2/kth-conan.tgz >/dev/null \
+                  || echo "restoring the kept Conan packages failed; conan install uses the registry"
+                rm -f /root/.conan2/kth-conan.tgz
+              fi
+              RPC=True
+              if grep -q -F "\"rpc\": [\"jsonrpc\"" conanfile.py; then RPC=jsonrpc; fi
+              time conan install conanfile.py --version 1.5.2 -of build --build=missing \
+                -o currency=BCH -o rpc=$RPC -o tests=True $SV2_OPTION \
+                -o "utxoz/*:with_tests=False" -o "utxoz/*:with_benchmarks=False" \
+                -o "utxoz/*:with_large_benchmarks=False" \
+                -s compiler.cppstd=23 -s build_type=Release
+              cmake --preset conan-release -DGLOBAL_BUILD=ON -DENABLE_TEST=ON -DCMAKE_BUILD_TYPE=Release $LAUNCH
+              time cmake --build --preset conan-release -j"$(nproc)" --target node-exe
+              if [ -n "$LAUNCH" ]; then ccache -s; fi
+              conan cache clean "*" --source --build --download --temp || true
+              chmod -R a+rwX /ccache /root/.conan2
+            '
+        shell: bash
+      - name: Save the Conan packages
+        if: success() && steps.restore-conan.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v6
+        with:
+          path: conan2
+          key: kth-conan2v2-gcc16-${{ hashFiles('kth-src/conan.lock', 'kth-src/conanfile.py') }}
+      - name: Save the compiler cache
+        if: always()
+        uses: actions/cache/save@v6
+        with:
+          path: ccache
+          key: pickaxe-p2pool-ccache-${{ github.run_id }}
+      - name: Fetch BCHN 29.2.0
+        run: |
+          TARBALL=bitcoin-cash-node-29.2.0-x86_64-linux-gnu.tar.gz
+          SHA256=23bbe9ff749136a9b832a2a59023ce76a5391322c1ea2f4f24b5b91f035081bc
+          if docker pull --quiet "$CI_DEPS:bchn-29.2.0" && id=$(docker create "$CI_DEPS:bchn-29.2.0" /x); then
+            docker cp "$id:/$TARBALL" . || true
+            docker rm "$id" >/dev/null || true
+          fi
+          if ! echo "$SHA256  $TARBALL" | sha256sum -c; then
+            echo "no good copy in $CI_DEPS; fetching BCHN's release"
+            rm -f "$TARBALL"
+            curl -fsSLO --retry 6 --retry-delay 10 --retry-all-errors "https://github.com/bitcoin-cash-node/bitcoin-cash-node/releases/download/v29.2.0/$TARBALL"
+            echo "$SHA256  $TARBALL" | sha256sum -c
+          fi
+          tar xzf "$TARBALL"
+          echo "$PWD/bitcoin-cash-node-29.2.0/bin" >> "$GITHUB_PATH"
+        shell: bash
+      - name: Fetch SRI's mining_device (sv2-apps, pinned)
+        run: |
+          sudo apt-get install -y -qq capnproto libcapnp-dev >/dev/null
+          git clone --quiet https://github.com/stratum-mining/sv2-apps.git sv2-apps
+          git -C sv2-apps checkout --quiet ffad32eb11128b8e3cf9ff20604480c11e5cbfab
+        shell: bash
+      # TEST ONLY: kth-jd.yml's patch (ntime roll, extranonce prefix).
+      - name: Patch mining_device ntime roll and extranonce prefix (test only)
+        run: python3 scripts/patch_mining_device.py sv2-apps/integration-tests/lib/mining_device/mod.rs
+        shell: bash
+      - name: Build SRI's mining_device (sv2-apps, pinned)
+        run: cargo build --release --locked --manifest-path sv2-apps/Cargo.toml -p integration_tests_sv2 --bin mining_device
+        shell: bash
+      - name: Fetch BCH P2Pool ${{ matrix.p2pool }}
+        run: |
+          git init --quiet p2pool
+          git -C p2pool fetch --quiet --depth 1 https://github.com/CyberAshven/BitcoinCash-p2poolv2.git "${{ matrix.p2pool }}"
+          git -C p2pool checkout --quiet FETCH_HEAD
+          git -C p2pool log -1 --format='%H %s' | tee p2pool-commit.txt
+        shell: bash
+      - name: Build BCH P2Pool
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq build-essential clang cmake git libbz2-dev liblz4-dev \
+            libsnappy-dev libssl-dev libzmq3-dev libzstd-dev pkg-config zlib1g-dev ca-certificates
+          # From the clone, so rustup reads rust-toolchain.toml.
+          cd p2pool
+          cargo build --release --locked -p p2poolv2_node
+        shell: bash
+      - name: Restore Pickaxe's build
+        uses: actions/cache/restore@v6
+        with:
+          path: pickaxe-target
+          key: pickaxe-target-${{ matrix.pickaxe }}
+          restore-keys: |
+            pickaxe-target-
+      # The server alone: the SV2 server without the GPU engines.
+      - name: Build Pickaxe ${{ matrix.pickaxe }}
+        env:
+          CARGO_TARGET_DIR: ${{ github.workspace }}/pickaxe-target
+        run: |
+          rustup toolchain install stable --profile minimal
+          git init --quiet pickaxe
+          git -C pickaxe fetch --quiet --depth 1 https://github.com/CyberAshven/pickaxe-miner.git "${{ matrix.pickaxe }}"
+          git -C pickaxe checkout --quiet FETCH_HEAD
+          git -C pickaxe log -1 --format='%H %s' | tee pickaxe-commit.txt
+          (cd pickaxe && time cargo +stable build --release --locked --no-default-features --features stratum-v2 --bin pickaxe_miner)
+        shell: bash
+      - name: Save Pickaxe's build
+        if: always()
+        uses: actions/cache/save@v6
+        with:
+          path: pickaxe-target
+          key: pickaxe-target-${{ matrix.pickaxe }}-${{ github.run_id }}
+      - name: Run row ${{ matrix.row }}
+        run: |
+          KTH_BIN=$(find "$PWD/kth-src/build" -name kth -type f -perm -u+x -path '*node-exe*' -print -quit)
+          if [ -z "$KTH_BIN" ]; then echo "missing kth node-exe binary under kth-src/build"; exit 1; fi
+          export KTH_IMAGE="$IMAGE" KTH_SRC="$PWD/kth-src" KTH_BIN
+          export P2POOL_BIN="$PWD/p2pool/target/release/p2poolv2"
+          export P2POOL_CLI="$PWD/p2pool/target/release/p2poolv2_cli"
+          export KTH_MINING_DEVICE="$PWD/sv2-apps/target/release/mining_device"
+          export PICKAXE_BIN="$PWD/pickaxe-target/release/pickaxe_miner" PICKAXE_COMMIT="${{ matrix.pickaxe }}"
+          export PX_ROW="${{ matrix.row }}"
+          for bin in "$P2POOL_BIN" "$P2POOL_CLI" "$KTH_MINING_DEVICE" "$PICKAXE_BIN"; do
+            if [ ! -x "$bin" ]; then echo "missing binary: $bin"; exit 1; fi
+          done
+          python3 -u scripts/jd_pickaxe_p2pool_e2e.py e2e-out
+        shell: bash
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: pickaxe-p2pool-${{ matrix.name }}
+          path: |
+            kth-commit.txt
+            p2pool-commit.txt
+            pickaxe-commit.txt
+            e2e-out
+          if-no-files-found: warn
