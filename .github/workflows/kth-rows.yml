@@ -25,30 +25,22 @@ jobs:
       fail-fast: false
       matrix:
         include:
-        # The coinbase tag never refused, against P2Pool v2 2bc0c5b6 (PR #233),
-        # which accepts a declared job whatever its tag. Both nodes declare with
-        # a 64-byte sv2.coinbase_tag with two spaces at each end, which the bases
-        # refused at startup. m1012-p2pool: test/m1012-port (59a6a967) cuts it
-        # to 40 bytes and writes no share-chain tag; at a4ca5d25 the pool
-        # refused its jobs (run 47222926228), now it installs them and warns.
-        # mtag-p2pool: test/declared-pool-tag (f6bad6a7) writes the share-chain
-        # tag, sv2.coinbase_tag cut to its 24-character operator line and the
-        # node line filled from the build.
-          - name: m1012-p2pool
-            branch: test/m1012-port
-            gcc: '16'
-            options: -o sv2=True
-            sv2: true
-            noise: true
-            sv2_mining: true
-            e2e: true
-            p2pool_jd: true
-            p2pool_expect: accepted-untagged
-            jd_coinbase_tag: '  kth-e2e node of the CyberAshven Knuth harness on a GitHub runner  '
+        # The share-chain tag with the operator line cut last, against P2Pool v2
+        # 1ff1e56f (PR #236 on #233), whose tag rules are a shared crate: the
+        # node line is filled first and the operator line takes what it leaves
+        # of 64 bytes, at least 24 characters. mtag-p2pool: test/declared-pool-
+        # tag (e402c205) follows the same rules and runs kth_node_sv2_test,
+        # whose tag tests read a copy of the crate's examples. It declares with
+        # a 64-byte sv2.coinbase_tag with two spaces at each end, which the node
+        # cuts to the operator line and the pool installs with no warning.
+        # m1012-p2pool is unchanged since run 47299154786.
           - name: mtag-p2pool
             branch: test/declared-pool-tag
             gcc: '16'
             options: -o sv2=True
+            targets: kth_node_sv2_test
+            suites: kth_node_sv2_test
+            no_node_suite: true
             sv2: true
             noise: true
             sv2_mining: true
@@ -396,7 +388,7 @@ jobs:
           sudo apt-get update -qq
           sudo apt-get install -y -qq build-essential clang cmake libbz2-dev liblz4-dev libsnappy-dev             libssl-dev libzmq3-dev libzstd-dev pkg-config zlib1g-dev >/dev/null
           git clone --quiet https://github.com/CyberAshven/BitcoinCash-p2poolv2.git p2pool
-          git -C p2pool checkout --quiet 2bc0c5b6fc342845d7ef0f7ffc9e9899cd54c0b9
+          git -C p2pool checkout --quiet 1ff1e56ffe48caeb04e4c94c14408a4b48153461
           cd p2pool
           cargo build --release --locked -p p2poolv2_node --bin p2poolv2
           ls -l target/release/p2poolv2
