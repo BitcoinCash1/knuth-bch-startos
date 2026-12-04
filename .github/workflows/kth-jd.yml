@@ -26,19 +26,37 @@ jobs:
         include:
           # P2Pool writes the coinbase tag of a job declared on 0x5052
           # (P2Pool #238 57426dfe): kth sends its scriptSig head (the height
-          # push and a four-byte generation push), an empty operator name and
-          # its subversion, and declares the prefix P2Pool answers. kth is
-          # #834 f3af1976 with the change (test/jd-payout-tag-names, 4c078f7a).
-          # Row 25b must mine a PPLNS block whose scriptSig is that head, then
-          # one push of P2Pool's tag "P2Poolv2", "Unknown", "Knuth <version>"
-          # and the chain line P2Pool logs (KTH_JD_TAG=1). kth's node tests,
-          # which hold the new 0x5052 field and payout work tests, run on the
-          # same build.
+          # push and a four-byte generation push), its operator name and its
+          # subversion, and declares the prefix P2Pool answers. Row 25b must
+          # mine a PPLNS block whose scriptSig is that head, then one push of
+          # P2Pool's tag "P2Poolv2", the operator line, "Knuth <version>" and
+          # the chain line P2Pool logs (KTH_JD_TAG=1). kth builds with the
+          # Conan option sv2, and kth_node_sv2_test runs on the same build.
+          # tag-0x5052: #834 f3af1976 with the change (test/jd-payout-tag-
+          # names, 4c078f7a), no operator name, so "Unknown".
           - name: tag-0x5052
             branch: test/jd-payout-tag-names
             row: "25b"
             p2pool: 57426dfe25c1ba2954410c2ae10cef73baf03cce
             tag: true
+            node_tests: true
+          # tag-names-1012: #1012 with the change (test/coinbase-tag-names,
+          # 1ceab84f) sends sv2.coinbase_tag as the operator name. P2Pool trims
+          # it and cuts it to what the node line leaves of the tag.
+          - name: tag-names-1012
+            branch: test/coinbase-tag-names
+            row: "25b"
+            p2pool: 57426dfe25c1ba2954410c2ae10cef73baf03cce
+            tag: true
+            operator: '  CyberAshven Knuth harness on a GitHub runner row 25b  '
+            node_tests: true
+          # lt-names-835: #835 with the change (test/jd-large-templates-names,
+          # 8bc1bd61) declares a template beyond the standard Job Declaration
+          # limits (0x4C54) on the new 0x5052 layout.
+          - name: lt-names-835
+            branch: test/jd-large-templates-names
+            row: "25c"
+            p2pool: 57426dfe25c1ba2954410c2ae10cef73baf03cce
             node_tests: true
     name: kth ${{ matrix.name }}
     runs-on: ubuntu-latest
@@ -130,10 +148,17 @@ jobs:
           if [ "${{ matrix.blockchain }}" = "true" ]; then TARGETS="$TARGETS kth_blockchain_test"; fi
           if [ "${{ matrix.network }}" = "true" ]; then TARGETS="$TARGETS kth_network_test"; fi
           if [ "${{ matrix.infrastructure }}" = "true" ]; then TARGETS="$TARGETS kth_infrastructure_test"; fi
+          # Since the SV2 stack was ported onto master e48d8496, SV2 is built
+          # only with the Conan option sv2, and its tests are kth_node_sv2_test.
+          SV2_OPTION=""
+          if grep -q -F '"sv2": [True, False]' kth-src/conanfile.py; then
+            SV2_OPTION="-o sv2=True"
+            TARGETS="$TARGETS kth_node_sv2_test"
+          fi
           mkdir -p ccache conan2
           docker run --rm --platform linux/amd64 -v "$PWD/kth-src:/src" -v "$PWD/ccache:/ccache" \
             -v "$PWD/conan2:/root/.conan2" -w /src \
-            -e TARGETS="$TARGETS" -e CCACHE_DIR=/ccache -e CCACHE_MAXSIZE=1200M -e CCACHE_BASEDIR=/src "$IMAGE" \
+            -e TARGETS="$TARGETS" -e SV2_OPTION="$SV2_OPTION" -e CCACHE_DIR=/ccache -e CCACHE_MAXSIZE=1200M -e CCACHE_BASEDIR=/src "$IMAGE" \
             bash -euo pipefail -c '
               LAUNCH=""
               if command -v ccache >/dev/null || (apt-get update -qq && apt-get install -y -qq ccache >/dev/null); then
@@ -156,7 +181,7 @@ jobs:
               RPC=True
               if grep -q -F "\"rpc\": [\"jsonrpc\"" conanfile.py; then RPC=jsonrpc; fi
               time conan install conanfile.py --version 1.5.2 -of build --build=missing \
-                -o currency=BCH -o rpc=$RPC -o tests=True \
+                -o currency=BCH -o rpc=$RPC -o tests=True $SV2_OPTION \
                 -o "utxoz/*:with_tests=False" -o "utxoz/*:with_benchmarks=False" \
                 -o "utxoz/*:with_large_benchmarks=False" \
                 -s compiler.cppstd=23 -s build_type=Release
@@ -181,6 +206,17 @@ jobs:
             bash -c "timeout --kill-after=30 1200 ./kth_node_test --reporter compact" > node-tests.log 2>&1 || rc=$?
           tail -5 node-tests.log
           echo "kth_node_test exit $rc"
+          SV2_TEST=$(find kth-src/build -name kth_node_sv2_test -type f -perm -u+x | head -1)
+          if [ -n "$SV2_TEST" ]; then
+            src=0
+            docker run --rm --platform linux/amd64 -v "$PWD/kth-src:/src" -w "/src/$(dirname "${SV2_TEST#kth-src/}")" "$IMAGE" \
+              bash -c "timeout --kill-after=30 1200 ./kth_node_sv2_test --reporter compact" > node-sv2-tests.log 2>&1 || src=$?
+            tail -5 node-sv2-tests.log
+            echo "kth_node_sv2_test exit $src"
+            if [ "$rc" = 0 ]; then rc=$src; fi
+          elif grep -q -F '"sv2": [True, False]' kth-src/conanfile.py; then
+            echo "missing kth_node_sv2_test under kth-src/build"; rc=1
+          fi
           exit $rc
         shell: bash
       # kth's blockchain test suite on the built tree, as kth-rows.yml runs
@@ -336,6 +372,7 @@ jobs:
           export KTH_JD_POOL_NODE="${{ matrix.pool_node || 'bchn' }}"
           export KTH_JD_EXPECT="${{ matrix.expect || 'accepted' }}"
           export KTH_JD_TAG="${{ matrix.tag && '1' || '0' }}"
+          export KTH_JD_TAG_OPERATOR="${{ matrix.operator || '' }}"
           export KTH_SRC="$PWD/kth-src"
           export KTH_BIN
           export P2POOL_BIN="$PWD/p2pool/target/release/p2poolv2"

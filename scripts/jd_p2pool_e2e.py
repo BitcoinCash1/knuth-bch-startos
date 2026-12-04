@@ -204,6 +204,11 @@ POOL_REJECTED = "Rejected declared BCH template"
 # operator kth sent (none, so "Unknown"), kth's node line from its subversion
 # and the chain line P2Pool logs for its own jobs, then the extranonce.
 TAG = os.environ.get("KTH_JD_TAG") == "1"
+# KTH_JD_TAG_OPERATOR: kth's sv2.coinbase_tag, sent as the operator name of its
+# payout requests. P2Pool drops blanks and slashes at its ends and cuts it to
+# what the node line leaves of the tag; empty, the line is "Unknown".
+TAG_OPERATOR = os.environ.get("KTH_JD_TAG_OPERATOR", "")
+TAG_BLANKS = " \t\n\v\f\r/"
 TAG_MARKER = b"P2Poolv2"
 TAG_SEPARATOR = b"\x0f"
 MAX_SCRIPT_HEAD = 23
@@ -839,6 +844,8 @@ def start_kth(image: str, src: Path, binary: str, solo: str, identity: str | Non
             "--sv2.jd.mode", JD_MODE,
             "--sv2.jd.response_timeout_seconds", "10",
         ]
+        if TAG_OPERATOR:
+            argv += ["--sv2.coinbase_tag", TAG_OPERATOR]
     EVIDENCE["kth_argv"] = argv
     try:
         subprocess.run(["docker", "rm", "-f", CONTAINER], capture_output=True, timeout=30)
@@ -1008,6 +1015,15 @@ def pool_chain_line() -> str:
     return found.group(1).split(" | ")[-1]
 
 
+def expected_operator(node_line: bytes) -> bytes:
+    """The operator line P2Pool writes for TAG_OPERATOR beside `node_line`:
+    64 bytes less the marker, three separators and the 6-character chain line
+    leave 47 for the operator and node lines."""
+    room = MAX_TAG - len(TAG_MARKER) - 3 - 6 - len(node_line)
+    name = TAG_OPERATOR.strip(TAG_BLANKS)[:room].strip(TAG_BLANKS)
+    return name.encode() if name else b"Unknown"
+
+
 def require_declared_tag(block: dict) -> dict:
     """The PPLNS block's scriptSig: kth's head, then P2Pool's tag (KTH_JD_TAG)."""
     script = bytes.fromhex(block["script_sig"])
@@ -1033,7 +1049,7 @@ def require_declared_tag(block: dict) -> dict:
         "tag_within_64_bytes": len(tag) <= MAX_TAG,
         "four_lines": len(lines) == 4,
         "marker": lines[0] == TAG_MARKER,
-        "operator_unknown": len(lines) > 1 and lines[1] == b"Unknown",
+        "operator_line": len(lines) > 2 and lines[1] == expected_operator(lines[2]),
         "knuth_node_line": len(lines) > 2 and re.fullmatch(rb"Knuth \S+", lines[2]) is not None,
         "pool_chain_line": len(lines) > 3 and lines[3] == chain.encode(),
         "extranonce_follows": len(extranonce) > 0,
