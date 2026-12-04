@@ -7,7 +7,8 @@ and the device's blocks pay sv2.mining.address.
 
 Row 25b (KTH_JD_ROW=25b, branch test/sv2-jd-payout-outputs) negotiates
 extension 0x5052. P2Pool accepts the custom jobs, credits a share, and a
-block on BCHN pays the PPLNS split.
+block on BCHN pays the PPLNS split. With KTH_JD_TAG=1 that block's scriptSig
+must also be kth's head, then the coinbase tag P2Pool wrote.
 
 Row 25c (KTH_JD_ROW=25c, branch test/sv2-jd-large-templates) is row 25b with
 BCH large templates (0x4C54) and a mempool that standard Job Declaration
@@ -197,6 +198,16 @@ REFUSED_WINDOW = 300
 # kth's line for a job P2Pool refused, and P2Pool's for a template it refused.
 INVALID_TEMPLATE = "pool refused the local custom job: invalid-template"
 POOL_REJECTED = "Rejected declared BCH template"
+# KTH_JD_TAG=1 (row 25b): P2Pool writes the coinbase tag of a job declared on
+# 0x5052. The PPLNS block's scriptSig must be kth's head (the height push, then
+# a four-byte generation push), then one push of P2Pool's tag: the marker, the
+# operator kth sent (none, so "Unknown"), kth's node line from its subversion
+# and the chain line P2Pool logs for its own jobs, then the extranonce.
+TAG = os.environ.get("KTH_JD_TAG") == "1"
+TAG_MARKER = b"P2Poolv2"
+TAG_SEPARATOR = b"\x0f"
+MAX_SCRIPT_HEAD = 23
+MAX_TAG = 64
 
 
 def watch_declarations(seconds: int) -> None:
@@ -970,7 +981,76 @@ def describe_block(height: int) -> dict:
             "addresses": addresses,
             "type": script.get("type"),
         })
-    return {"height": height, "hash": raw["hash"], "coinbase_outputs": outputs}
+    return {"height": height, "hash": raw["hash"], "coinbase_outputs": outputs,
+            "script_sig": coinbase["vin"][0].get("coinbase", "")}
+
+
+def height_push(height: int) -> bytes:
+    """The minimal push of `height`, as BIP34 and both P2Pool and kth write it."""
+    if 1 <= height <= 16:
+        return bytes([0x50 + height])
+    data = bytearray()
+    while height:
+        data.append(height & 0xFF)
+        height >>= 8
+    if data[-1] & 0x80:
+        data.append(0)
+    return bytes([len(data)]) + bytes(data)
+
+
+def pool_chain_line() -> str:
+    """The chain line of P2Pool's own tag, from its "Coinbase tag:" start line."""
+    # The console log may carry colour codes; the file log does not.
+    text = re.sub(r"\x1b\[[0-9;]*m", "", p2pool_log_text())
+    found = re.search(r"Coinbase tag: (.+?)\s*$", text, re.MULTILINE)
+    if not found:
+        fail("P2Pool did not log its coinbase tag at start")
+    return found.group(1).split(" | ")[-1]
+
+
+def require_declared_tag(block: dict) -> dict:
+    """The PPLNS block's scriptSig: kth's head, then P2Pool's tag (KTH_JD_TAG)."""
+    script = bytes.fromhex(block["script_sig"])
+    height = height_push(block["height"])
+    where = f"block {block['height']} scriptSig {script.hex()}"
+    if not script.startswith(height):
+        fail(f"{where} does not start with the height push {height.hex()}")
+    generation = script[len(height):len(height) + 5]
+    if len(generation) != 5 or generation[0] != 4:
+        fail(f"{where} has no four-byte generation push after the height")
+    head = script[:len(height) + 5]
+    rest = script[len(head):]
+    size = rest[0] if rest else 0
+    if not 1 <= size <= 75 or len(rest) < 1 + size:
+        fail(f"{where} has no tag push after kth's head {head.hex()}")
+    tag = rest[1:1 + size]
+    extranonce = rest[1 + size:]
+    lines = tag.split(TAG_SEPARATOR)
+    chain = pool_chain_line()
+    texts = [line.decode("utf-8", "replace") for line in lines]
+    checks = {
+        "head_within_23_bytes": len(head) <= MAX_SCRIPT_HEAD,
+        "tag_within_64_bytes": len(tag) <= MAX_TAG,
+        "four_lines": len(lines) == 4,
+        "marker": lines[0] == TAG_MARKER,
+        "operator_unknown": len(lines) > 1 and lines[1] == b"Unknown",
+        "knuth_node_line": len(lines) > 2 and re.fullmatch(rb"Knuth \S+", lines[2]) is not None,
+        "pool_chain_line": len(lines) > 3 and lines[3] == chain.encode(),
+        "extranonce_follows": len(extranonce) > 0,
+    }
+    found = {
+        "script_sig": script.hex(),
+        "head": head.hex(),
+        "tag_lines": texts,
+        "pool_chain_line": chain,
+        "extranonce_bytes": len(extranonce),
+        "checks": checks,
+    }
+    if not all(checks.values()):
+        fail(f"{where}: P2Pool's tag is not as expected: {json.dumps(found)}")
+    progress(f"row {EVIDENCE['row']}: block {block['height']} carries kth's head "
+             f"{head.hex()} and P2Pool's tag {' | '.join(texts)}")
+    return found
 
 
 def pays(outputs: list[dict], address: str) -> bool:
@@ -1453,6 +1533,8 @@ def row25b(binary: str, pubkey: str, solo: str) -> None:
                 EVIDENCE["assertions"]["large_template"] = EVIDENCE["large_template"]
             if EVIDENCE["row"] == "25w":
                 EVIDENCE["assertions"]["worker_name"] = require_worker_name()
+            if TAG:
+                EVIDENCE["assertions"]["coinbase_tag"] = require_declared_tag(matched)
             progress(f"row {EVIDENCE['row']}: share credited and block {matched['height']} "
                      "pays the PPLNS split")
             return

@@ -24,46 +24,21 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          # BIP23 proposals on kth rpc/getblocktemplate-proposal (k-nuth/kth
-          # master 53ec7760 and the change): scripts/proposal_e2e.py sends the
-          # same proposals to kth and to BCHN 29.2.0 on one regtest chain and
-          # compares the answers one by one; kth's blockchain and node test
-          # suites run on the same build. No P2Pool and no mining device.
-          # Run 45772050418 (attempt 2): both suites passed; the rows agreed
-          # but most were time-too-old, as the script stamped blocks with the
-          # clock while the regtest tip's median time past ran ahead of it.
-          - name: proposals-vs-bchn
-            branch: rpc/getblocktemplate-proposal
-            proposals: true
-            blockchain: true
-            node_tests: true
-          # Row 25w with P2Pool's own node set to kth instead of BCHN
-          # (KTH_JD_POOL_NODE=kth), so P2Pool e3cf4c88 checks every
-          # Full-Template job kth declares with a proposal to kth. Before:
-          # the Start9 JD build test/kth-jd-reconnect (7856e9b8), whose
-          # getblocktemplate is master's and refuses proposals; P2Pool must
-          # refuse every declaration as invalid-template for 300 s
-          # (KTH_JD_EXPECT=refused). After: the same build with the change
-          # (test/kth-jd-proposal); P2Pool must accept the declarations,
-          # count a share and pay a PPLNS block, with no invalid-template
-          # refusal. kth's blockchain and node tests run on the after build.
-          # Run 45772050418: before passed (5 declarations refused, P2Pool's
-          # node answering -32602 "only template mode is supported"); after
-          # (attempt 2) mined: 9 declarations accepted, 6 shares, PPLNS block
-          # 109, no invalid-template; its one blockchain test failure was the
-          # genesis duplicate on a base without #1011, fixed in a73cde56.
-          - name: pool-on-kth-before
-            branch: test/kth-jd-reconnect
-            row: "25w"
-            p2pool: e3cf4c8872cbbc2940f44b91d8824da3a0cb0c94
-            pool_node: kth
-            expect: refused
-          - name: pool-on-kth-after
-            branch: test/kth-jd-proposal
-            row: "25w"
-            p2pool: e3cf4c8872cbbc2940f44b91d8824da3a0cb0c94
-            pool_node: kth
-            blockchain: true
+          # P2Pool writes the coinbase tag of a job declared on 0x5052
+          # (P2Pool #238 57426dfe): kth sends its scriptSig head (the height
+          # push and a four-byte generation push), an empty operator name and
+          # its subversion, and declares the prefix P2Pool answers. kth is
+          # #834 f3af1976 with the change (test/jd-payout-tag-names, 4c078f7a).
+          # Row 25b must mine a PPLNS block whose scriptSig is that head, then
+          # one push of P2Pool's tag "P2Poolv2", "Unknown", "Knuth <version>"
+          # and the chain line P2Pool logs (KTH_JD_TAG=1). kth's node tests,
+          # which hold the new 0x5052 field and payout work tests, run on the
+          # same build.
+          - name: tag-0x5052
+            branch: test/jd-payout-tag-names
+            row: "25b"
+            p2pool: 57426dfe25c1ba2954410c2ae10cef73baf03cce
+            tag: true
             node_tests: true
     name: kth ${{ matrix.name }}
     runs-on: ubuntu-latest
@@ -360,6 +335,7 @@ jobs:
           export KTH_JD_RESTART_DEVICE="${{ matrix.restart_device || '1' }}"
           export KTH_JD_POOL_NODE="${{ matrix.pool_node || 'bchn' }}"
           export KTH_JD_EXPECT="${{ matrix.expect || 'accepted' }}"
+          export KTH_JD_TAG="${{ matrix.tag && '1' || '0' }}"
           export KTH_SRC="$PWD/kth-src"
           export KTH_BIN
           export P2POOL_BIN="$PWD/p2pool/target/release/p2poolv2"
