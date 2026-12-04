@@ -32,6 +32,7 @@ from __future__ import annotations
 import json
 import os
 import re
+import shutil
 import sys
 import threading
 import time
@@ -359,6 +360,29 @@ def require_pickaxe_tag(block: dict) -> dict:
     return found
 
 
+def machine() -> dict:
+    """Free disk and memory, and the largest files the row writes: run
+    47352178616 was stopped with SIGTERM after 8 minutes of mining and
+    left nothing else behind."""
+    usage = shutil.disk_usage("/")
+    available = None
+    try:
+        for line in Path("/proc/meminfo").read_text(encoding="utf-8").splitlines():
+            if line.startswith("MemAvailable:"):
+                available = int(line.split()[1]) // 1024
+    except OSError:
+        pass
+    files = []
+    for folder in (base.OUT, base.DATA, PICKAXE_DIR):
+        try:
+            files += [(path.stat().st_size, str(path)) for path in folder.rglob("*") if path.is_file()]
+        except OSError:
+            continue
+    largest = sorted(files, reverse=True)[:3]
+    return {"disk_free_gb": round(usage.free / 1e9, 1), "mem_available_mb": available,
+            "largest_mb": [f"{size / 1e6:.0f} {name}" for size, name in largest]}
+
+
 def mine(device_bin: str, pubkey: str, solo: str) -> None:
     """Row 25b's mining loop (jd_p2pool_e2e.row25b), with the device on
     Pickaxe's SV2 port."""
@@ -395,10 +419,22 @@ def mine(device_bin: str, pubkey: str, solo: str) -> None:
     cursor = before
     matched = None
     deadline = time.monotonic() + budget
+    next_report = 0.0
     while time.monotonic() < deadline:
         base.ensure_kth()
         base.ensure_p2pool()
         ensure_pickaxe()
+        if time.monotonic() >= next_report:
+            next_report = time.monotonic() + 60
+            client = jd_client()
+            base.progress(
+                f"row {ROW}: kth {base.kth_height()}, landed {cursor}, P2Pool shares "
+                f"{EVIDENCE['p2pool']['shares_accepted_total']}, jd_client "
+                + json.dumps({key: client.get(key) for key in
+                              ("state", "custom_jobs", "refused", "forwarded", "accepted", "rejected",
+                               "fallbacks", "last_error")})
+                + f", {json.dumps(machine())}"
+            )
         if proc.poll() is not None:
             base.fail("mining_device exited before a credited share and a PPLNS block. log:\n"
                       + base.read_text(base.OUT / "mining-device.log")[-2000:])

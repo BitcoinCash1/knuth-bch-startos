@@ -232,6 +232,17 @@ jobs:
         with:
           path: pickaxe-target
           key: pickaxe-target-${{ matrix.pickaxe }}-${{ github.run_id }}
+      # The row needs only the binaries: its first run was stopped while
+      # mining and left nothing behind, so the build trees go first.
+      - name: Free the build trees
+        run: |
+          df -h /
+          rm -rf p2pool/target/release/deps p2pool/target/release/build p2pool/target/release/incremental \
+            sv2-apps/target/release/deps sv2-apps/target/release/build sv2-apps/target/release/incremental \
+            pickaxe-target/release/deps pickaxe-target/release/build pickaxe-target/release/incremental \
+            conan2 ccache
+          df -h /
+        shell: bash
       - name: Run row ${{ matrix.row }}
         run: |
           KTH_BIN=$(find "$PWD/kth-src/build" -name kth -type f -perm -u+x -path '*node-exe*' -print -quit)
@@ -245,6 +256,7 @@ jobs:
           for bin in "$P2POOL_BIN" "$P2POOL_CLI" "$KTH_MINING_DEVICE" "$PICKAXE_BIN"; do
             if [ ! -x "$bin" ]; then echo "missing binary: $bin"; exit 1; fi
           done
+          df -h / && free -m
           python3 -u scripts/jd_pickaxe_p2pool_e2e.py e2e-out
         shell: bash
       - uses: actions/upload-artifact@v7
