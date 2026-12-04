@@ -30,6 +30,7 @@ Standard library only. Writes <out>/jd-pickaxe-p2pool-e2e.json.
 from __future__ import annotations
 
 import json
+import math
 import os
 import re
 import shutil
@@ -57,6 +58,12 @@ STATUS = PICKAXE_DIR / "pool.sv2-status.json"
 OPERATOR = "E2E Pool"
 DEVICE_USER = "pickaxe-p2pool-e2e"
 ACCEPT_WAIT = 300
+# The device mines a block about every BLOCK_EVERY seconds (cap_hex): well
+# inside the 20 minutes after which Pickaxe on Chipnet refreshes a template
+# (template.rs stale_bits).
+BLOCK_EVERY = 90
+# Blocks with no credited share before the row gives up: about e^-7, 0.09%.
+CREDIT_TAIL = 7
 
 base.EVIDENCE.update({
     "pickaxe": {},
@@ -383,15 +390,83 @@ def machine() -> dict:
             "largest_mb": [f"{size / 1e6:.0f} {name}" for size, name in largest]}
 
 
+def cap_hex(difficulty: float) -> str:
+    """MINING_DEVICE_TARGET_CAP (scripts/patch_mining_device.py) for
+    `difficulty`, at P2Pool's 2^32 hashes per difficulty: little-endian hex.
+
+    TEST ONLY. Pickaxe gives a device the block target whenever it is easier
+    than the share target (channel.rs settle), and about every second hash
+    meets regtest's, so an uncapped device sends a block for nearly every
+    hash: run 47358500842 logged 3.3 GB a minute and Pickaxe pushed 3058
+    blocks to P2Pool in two minutes. The device's max_target cannot hold it
+    back: Pickaxe refuses a device whose max_target is harder than the block
+    target (max-target-out-of-range)."""
+    target = (1 << 224) * 10**9 // max(1, round(difficulty * 10**9))
+    return min(target, (1 << 256) - 1).to_bytes(32, "little").hex()
+
+
+def ensure_on_bchn(height: int, wait: int = 20) -> dict:
+    """jd_p2pool_e2e.ensure_on_bchn, and when BCHN holds an equal-work
+    sibling of kth's block, BCHN's preciousblock on kth's.
+
+    TEST ONLY. A PushSolution names no job, so P2Pool rebuilds it from the
+    newest of the client's declarations on that parent whose header meets
+    the target (session.rs push_solution). About every second header meets
+    regtest's, so with two declarations on one parent P2Pool can submit a
+    valid block Pickaxe never mined. BCHN keeps the first of the two
+    equal-work blocks, and Pickaxe waits for P2Pool's node to follow its own
+    ("the pool's node is on another block"; run 47358500842, block 107). On
+    a real network the next block settles it; nothing else mines here, so
+    the row settles it for kth's block and records the sibling."""
+    kth_hash, error = base.call(base.KTH, "getblockhash", height)
+    if error or not kth_hash:
+        base.fail(f"kth has no block at height {height}: {error}")
+    deadline = time.monotonic() + wait
+    while time.monotonic() < deadline:
+        if base.bchn_hash(height) == kth_hash:
+            return {"height": height, "hash": kth_hash, "path": "already on BCHN"}
+        time.sleep(1)
+    raw, error = base.call(base.KTH, "getblock", kth_hash, 0, timeout=max(60, wait))
+    if error or not isinstance(raw, str) or not raw:
+        base.fail(f"kth getblock {kth_hash} did not return raw hex: {error}")
+    accepted, submit_error = base.call(base.BCHN, "submitblock", raw, timeout=max(60, wait))
+    landed = {
+        "height": height,
+        "hash": kth_hash,
+        "path": "submitblock",
+        "submitblock": accepted if submit_error is None else submit_error,
+    }
+    got = base.bchn_hash(height)
+    if got != kth_hash and accepted == "duplicate":
+        _, precious_error = base.call(base.BCHN, "preciousblock", kth_hash, timeout=60)
+        landed.update({"path": "preciousblock", "bchn_sibling": got,
+                       "preciousblock_error": precious_error})
+        EVIDENCE.setdefault("ties", []).append(dict(landed))
+        base.progress(f"row {ROW}: BCHN held {got} at {height}, an equal-work sibling of "
+                      f"kth's {kth_hash}; preciousblock on kth's")
+        got = base.bchn_hash(height)
+    if got != kth_hash:
+        base.fail(
+            f"BCHN did not accept kth block {height} {kth_hash}: "
+            f"submitblock={landed['submitblock']!r} height_hash={got!r}"
+        )
+    return landed
+
+
+base.ensure_on_bchn = ensure_on_bchn
+
+
 def mine(device_bin: str, pubkey: str, solo: str) -> None:
     """Row 25b's mining loop (jd_p2pool_e2e.row25b), with the device on
-    Pickaxe's SV2 port."""
+    Pickaxe's SV2 port and capped (cap_hex)."""
     original = base.device_command
 
     def on_pickaxe(binary, key, cores, multiplier, port=PICKAXE_SV2, user=DEVICE_USER):
         return original(binary, key, cores, multiplier, port, user)
 
     base.device_command = on_pickaxe
+    # The probe mines at difficulty 1 at the easiest.
+    os.environ["MINING_DEVICE_TARGET_CAP"] = cap_hex(1.0)
     before_probe = int(base.cli("getblockcount"))
     printed = base.probe_hashrate(device_bin, pubkey, before_probe)
     multiplier, expected, margin = base.plan_multiplier(printed)
@@ -412,8 +487,20 @@ def mine(device_bin: str, pubkey: str, solo: str) -> None:
     budget, pool_difficulty = base.mine_budget(printed)
     EVIDENCE["hashrate"]["pool_difficulty"] = pool_difficulty
     EVIDENCE["hashrate"]["mine_budget_s"] = budget
+    # Every device share is a block, and one in pool_difficulty /
+    # cap_difficulty is also a P2Pool share.
+    cap_difficulty = BLOCK_EVERY * (printed - 0.5) * 1_000_000 / base.DIFF1_HASHES
+    easy_limit = max(base.EASY_BLOCK_LIMIT,
+                     math.ceil(CREDIT_TAIL * max(pool_difficulty, 1.0) / cap_difficulty))
+    EVIDENCE["hashrate"].update({
+        "device_cap_difficulty": round(cap_difficulty, 4),
+        "block_every_s": BLOCK_EVERY,
+        "easy_block_limit": easy_limit,
+    })
     base.progress(f"row {ROW}: measured {printed} MH/s, pool difficulty {pool_difficulty:g}, "
-                  f"mining budget {budget}s")
+                  f"device capped at difficulty {cap_difficulty:.3g}, {easy_limit} blocks "
+                  f"for a credited share, mining budget {budget}s")
+    os.environ["MINING_DEVICE_TARGET_CAP"] = cap_hex(cap_difficulty)
     proc = base.start_device(base.device_command(device_bin, pubkey, None, multiplier),
                              base.OUT / "mining-device.log")
     cursor = before
@@ -440,16 +527,16 @@ def mine(device_bin: str, pubkey: str, solo: str) -> None:
                       + base.read_text(base.OUT / "mining-device.log")[-2000:])
         shares = base.share_credit()
         height = base.kth_height() or before
-        if shares == 0 and height > before + base.EASY_BLOCK_LIMIT:
-            base.pull_blocks(cursor, before + base.EASY_BLOCK_LIMIT)
+        if shares == 0 and height > before + easy_limit:
+            base.pull_blocks(cursor, before + easy_limit)
             base.fail(
                 f"row {ROW}: Pickaxe's node connected {height - before} blocks while P2Pool's "
                 "shares_accepted_total stayed 0, so Pickaxe forwarded none of the device's shares. "
                 f"jd_client: {json.dumps(jd_client())}"
             )
-        stop_at = cursor + base.EASY_BLOCK_LIMIT
+        stop_at = cursor + easy_limit
         if shares == 0:
-            stop_at = min(stop_at, before + base.EASY_BLOCK_LIMIT)
+            stop_at = min(stop_at, before + easy_limit)
         cursor, blocks = base.pull_blocks(cursor, stop_at)
         for block in blocks:
             verdict = base.pplns_verdict(block, solo)

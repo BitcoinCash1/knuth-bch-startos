@@ -11,7 +11,8 @@ name: Pickaxe SV2 job declaration against BCH P2Pool
 # blocks it takes; only node-exe is built.
 on:
   push:
-    paths: [.github/workflows/pickaxe-p2pool.yml, scripts/jd_pickaxe_p2pool_e2e.py]
+    paths: [.github/workflows/pickaxe-p2pool.yml, scripts/jd_pickaxe_p2pool_e2e.py,
+            scripts/patch_mining_device.py]
   workflow_dispatch:
 
 permissions:
@@ -184,8 +185,9 @@ jobs:
           git clone --quiet https://github.com/stratum-mining/sv2-apps.git sv2-apps
           git -C sv2-apps checkout --quiet ffad32eb11128b8e3cf9ff20604480c11e5cbfab
         shell: bash
-      # TEST ONLY: kth-jd.yml's patch (ntime roll, extranonce prefix).
-      - name: Patch mining_device ntime roll and extranonce prefix (test only)
+      # TEST ONLY: kth-jd.yml's patch (ntime roll, extranonce prefix), and
+      # the target cap the row sets in MINING_DEVICE_TARGET_CAP.
+      - name: Patch mining_device ntime roll, extranonce prefix and target cap (test only)
         run: python3 scripts/patch_mining_device.py sv2-apps/integration-tests/lib/mining_device/mod.rs
         shell: bash
       - name: Build SRI's mining_device (sv2-apps, pinned)

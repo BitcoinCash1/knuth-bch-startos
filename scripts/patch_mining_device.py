@@ -15,6 +15,15 @@ the device when kth hands it the pool's extranonce prefix after solo work.
 On a standard channel every NewMiningJob carries its merkle root, so the
 device needs nothing from the message; it logs it and keeps mining.
 
+MINING_DEVICE_TARGET_CAP, when set, is the easiest target the device mines:
+64 hex digits, the U256's little-endian bytes. A server's easier target is
+mined at the cap; unset, the device mines the server's target as before.
+Pickaxe gives a device the block target whenever it is easier than the
+share target, and on regtest about every second hash meets it, so the device
+sends a block for nearly every hash. The cap cannot be the channel's
+max_target: Pickaxe refuses a device whose max_target is harder than the
+block target (max-target-out-of-range).
+
 The matched snippets are copied from the pinned sv2-apps tree. Each must
 occur once; a changed upstream fails here instead of mining the old code.
 """
@@ -126,6 +135,41 @@ EXTRANONCE_REPLACEMENT = """    fn handle_set_extranonce_prefix(&mut self, _: Se
 """
 
 
+# TEST ONLY. Every target a server sets (the channel's opening target and
+# SetTarget) goes through new_target; MINING_DEVICE_TARGET_CAP caps it there.
+TARGET_CAP_ORIGINAL = """        info!("Set target to {}", hex_string);
+        // Store the target as U256 in little-endian format
+        self.target = Some(U256::from_little_endian(target.as_slice()));
+    }
+"""
+
+TARGET_CAP_REPLACEMENT = """        info!("Set target to {}", hex_string);
+        // Store the target as U256 in little-endian format
+        let target = U256::from_little_endian(target.as_slice());
+        // TEST ONLY: MINING_DEVICE_TARGET_CAP, the easiest target mined.
+        let cap = std::env::var("MINING_DEVICE_TARGET_CAP").ok().map(|hex| {
+            assert!(
+                hex.len() == 64 && hex.is_ascii(),
+                "MINING_DEVICE_TARGET_CAP: 64 hex digits, little-endian"
+            );
+            let mut bytes = [0u8; 32];
+            for (i, byte) in bytes.iter_mut().enumerate() {
+                *byte = u8::from_str_radix(&hex[2 * i..2 * i + 2], 16)
+                    .expect("MINING_DEVICE_TARGET_CAP: 64 hex digits, little-endian");
+            }
+            (U256::from_little_endian(&bytes), hex)
+        });
+        self.target = Some(match cap {
+            Some((cap, hex)) if target > cap => {
+                info!("Mining at MINING_DEVICE_TARGET_CAP {} instead", hex);
+                cap
+            }
+            _ => target,
+        });
+    }
+"""
+
+
 def main() -> None:
     if len(sys.argv) != 2:
         raise SystemExit(
@@ -146,7 +190,14 @@ def main() -> None:
         "TEST ONLY mining_device patch: expected handle_set_extranonce_prefix's "
         f"todo!() once in {path}, found {found}. The pinned sv2-apps source changed."
     )
-    path.write_bytes(data.replace(extranonce, EXTRANONCE_REPLACEMENT.encode("utf-8"), 1))
+    data = data.replace(extranonce, EXTRANONCE_REPLACEMENT.encode("utf-8"), 1)
+    cap = TARGET_CAP_ORIGINAL.encode("utf-8")
+    found = data.count(cap)
+    assert found == 1, (
+        "TEST ONLY mining_device patch: expected new_target's store once "
+        f"in {path}, found {found}. The pinned sv2-apps source changed."
+    )
+    path.write_bytes(data.replace(cap, TARGET_CAP_REPLACEMENT.encode("utf-8"), 1))
 
 
 if __name__ == "__main__":
