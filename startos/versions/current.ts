@@ -13,7 +13,7 @@ import { knuthConf } from '../fileModels/knuth.conf'
  */
 const ALLOW_DOWNGRADE = false
 
-// Package versions before 1.7.0:2 wrote two policy values into kth.cfg whether
+// Package versions before 1.9.0:1 wrote two policy values into kth.cfg whether
 // or not the operator chose them, both stricter than Knuth's own BCH defaults:
 //
 // - node.sigop_fee_satoshis = 100, Knuth's value for BTC. Knuth's BCH default
@@ -28,13 +28,13 @@ const ALLOW_DOWNGRADE = false
 //
 // An update from one of those versions sets a stored old default to Knuth's
 // default and keeps any other value, which the operator chose. Updates from
-// 1.7.0:2 on leave the values alone, so an old default set again later stays.
-const policyDefaultsWereStricter = VersionRange.parse('<1.7.0:2')
+// 1.9.0:1 on leave the values alone, so an old default set again later stays.
+const policyDefaultsWereStricter = VersionRange.parse('<1.9.0:1')
 
 /**
  * The value an update writes, or undefined to keep the stored one: `to` when
  * `stored` is the old package default `was` and the update starts from a
- * version before 1.7.0:2. `from` is the data version the update starts from.
+ * version before 1.9.0:1. `from` is the data version the update starts from.
  */
 function oldDefaultAfterUpdate(
   stored: number | undefined,
@@ -70,7 +70,7 @@ export function dustThresholdAfterUpdate(
 }
 
 export const current = VersionInfo.of({
-  version: '1.7.0:2',
+  version: '1.9.0:1',
   releaseNotes:
     'The Sigop Fee and the Dust Threshold default to 0, the BCH defaults of ' +
     'Knuth itself, instead of 100 and 546. With a sigop fee of 100 the node ' +
