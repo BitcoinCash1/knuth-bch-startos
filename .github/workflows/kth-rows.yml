@@ -10,7 +10,7 @@ name: kth rows from #773, build, tests and client checks
 on:
   push:
     # k-nuth/kth#207: token and NFT send templates on master e48d8496
-    # (test/wallet-207 on the fork): every push of this file on this branch.
+    # (test/wallet-207b on the fork): every push of this file on this branch.
     branches: [e2e/wallet-207]
     paths: [.github/workflows/kth-rows.yml]
   workflow_dispatch:
@@ -31,7 +31,7 @@ jobs:
         # the templates build and submits it to a regtest mempool; no client
         # e2e.
           - name: w207-token-send
-            branch: test/wallet-207
+            branch: test/wallet-207b
             gcc: '16'
             domain: true
             e2e: false
