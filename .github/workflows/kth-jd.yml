@@ -16,7 +16,8 @@ on:
 
 permissions:
   contents: read
-  packages: read
+  # packages: write keeps the build products in ghcr.io (scripts/ci_image_cache.sh).
+  packages: write
 
 jobs:
   row:
@@ -105,11 +106,44 @@ jobs:
           git clone --depth 1 --branch "${{ matrix.branch }}" https://github.com/CyberAshven/kth.git kth-src
           git -C kth-src log -1 --format='%H %s' | tee kth-commit.txt
         shell: bash
+      # The kth build is kept in the registry per commit, targets, Conan options
+      # and toolchain (scripts/ci_image_cache.sh). A row whose kth was built
+      # before, on any branch of this repo, skips the Conan packages and the
+      # compile. Bump KTH_BUILD_RECIPE when the build step changes what it builds.
+      - name: Look for this kth build in the registry
+        id: kth-prebuilt
+        env:
+          KTH_BUILD_RECIPE: kth-jd-build-v1
+        run: |
+          TARGETS="kth_node_test node-exe"
+          if [ "${{ matrix.domain }}" = "true" ]; then TARGETS="$TARGETS kth_domain_test"; fi
+          if [ "${{ matrix.blockchain }}" = "true" ]; then TARGETS="$TARGETS kth_blockchain_test"; fi
+          if [ "${{ matrix.network }}" = "true" ]; then TARGETS="$TARGETS kth_network_test"; fi
+          if [ "${{ matrix.infrastructure }}" = "true" ]; then TARGETS="$TARGETS kth_infrastructure_test"; fi
+          # Since the SV2 stack was ported onto master e48d8496, SV2 is built
+          # only with the Conan option sv2, and its tests are kth_node_sv2_test.
+          SV2_OPTION=""
+          if grep -q -F '"sv2": [True, False]' kth-src/conanfile.py; then
+            SV2_OPTION="-o sv2=True"
+            TARGETS="$TARGETS kth_node_sv2_test"
+          fi
+          echo "TARGETS=$TARGETS" >> "$GITHUB_ENV"
+          echo "SV2_OPTION=$SV2_OPTION" >> "$GITHUB_ENV"
+          COMMIT=$(git -C kth-src rev-parse HEAD)
+          KEY=$(printf '%s\n' "$KTH_BUILD_RECIPE" "$TARGETS" "$SV2_OPTION" "$HUB_IMAGE" | sha256sum | cut -c1-16)
+          REF="$CI_DEPS:kth-build-gcc16-$COMMIT-$KEY"
+          echo "KTH_BUILD_REF=$REF" >> "$GITHUB_ENV"
+          if scripts/ci_image_cache.sh get "$REF" kth-src; then
+            echo "hit=true" >> "$GITHUB_OUTPUT"
+            find kth-src/build -type f -perm -u+x | sort
+          fi
+        shell: bash
       # The packages ci-deps.yml keeps for this lock file and compiler: the
       # build restores them into the Conan cache, and conan install then finds
       # everything there without the package registry. Without them the build
       # goes on as before, from the actions cache below and the registry.
       - name: Fetch the kept Conan packages
+        if: steps.kth-prebuilt.outputs.hit != 'true'
         run: |
           mkdir -p conan2
           if HASH=$(cat kth-src/conan.lock kth-src/conanfile.py | sha256sum | cut -d' ' -f1); then
@@ -130,6 +164,7 @@ jobs:
       # a run needs the package registry only when the lock file changes.
       - name: Restore the Conan packages
         id: restore-conan
+        if: steps.kth-prebuilt.outputs.hit != 'true'
         uses: actions/cache/restore@v6
         with:
           path: conan2
@@ -137,6 +172,8 @@ jobs:
           restore-keys: |
             kth-conan2v2-gcc16-
       - name: Restore the compiler cache
+        id: restore-ccache
+        if: steps.kth-prebuilt.outputs.hit != 'true'
         uses: actions/cache/restore@v6
         with:
           path: ccache
@@ -144,23 +181,19 @@ jobs:
           restore-keys: |
             kth-jd-ccache-${{ matrix.name }}-
             kth-jd-ccache-
+      # The actions cache is scoped to its branch: a new branch starts from the
+      # compiler cache the last build on any branch left in the registry.
+      - name: Restore the shared compiler cache from the registry
+        if: steps.kth-prebuilt.outputs.hit != 'true' && steps.restore-ccache.outputs.cache-matched-key == ''
+        run: scripts/ci_image_cache.sh get "$CI_DEPS:ccache-gcc16-kth-jd" ccache || true
+        shell: bash
       - name: Build kth and its tests in the kth toolchain
+        id: build-kth
+        if: steps.kth-prebuilt.outputs.hit != 'true'
         run: |
-          TARGETS="kth_node_test node-exe"
-          if [ "${{ matrix.domain }}" = "true" ]; then TARGETS="$TARGETS kth_domain_test"; fi
-          if [ "${{ matrix.blockchain }}" = "true" ]; then TARGETS="$TARGETS kth_blockchain_test"; fi
-          if [ "${{ matrix.network }}" = "true" ]; then TARGETS="$TARGETS kth_network_test"; fi
-          if [ "${{ matrix.infrastructure }}" = "true" ]; then TARGETS="$TARGETS kth_infrastructure_test"; fi
-          # Since the SV2 stack was ported onto master e48d8496, SV2 is built
-          # only with the Conan option sv2, and its tests are kth_node_sv2_test.
-          SV2_OPTION=""
-          if grep -q -F '"sv2": [True, False]' kth-src/conanfile.py; then
-            SV2_OPTION="-o sv2=True"
-            TARGETS="$TARGETS kth_node_sv2_test"
-          fi
-          mkdir -p ccache conan2
+          mkdir -p ccache conan2 conan-out
           docker run --rm --platform linux/amd64 -v "$PWD/kth-src:/src" -v "$PWD/ccache:/ccache" \
-            -v "$PWD/conan2:/root/.conan2" -w /src \
+            -v "$PWD/conan2:/root/.conan2" -v "$PWD/conan-out:/out" -w /src \
             -e TARGETS="$TARGETS" -e SV2_OPTION="$SV2_OPTION" -e CCACHE_DIR=/ccache -e CCACHE_MAXSIZE=1200M -e CCACHE_BASEDIR=/src "$IMAGE" \
             bash -euo pipefail -c '
               LAUNCH=""
@@ -174,7 +207,9 @@ jobs:
               printf "core.net.http:max_retries=8\ncore.net.http:timeout=60\n" >> "$(conan config home)/global.conf"
               conan remote add kth https://packages.kth.cash/api/ --force
               # The kept packages, when the step above found them.
+              KEPT=0
               if [ -f /root/.conan2/kth-conan.tgz ]; then
+                KEPT=1
                 conan cache restore /root/.conan2/kth-conan.tgz >/dev/null \
                   || echo "restoring the kept Conan packages failed; conan install uses the registry"
                 rm -f /root/.conan2/kth-conan.tgz
@@ -188,12 +223,30 @@ jobs:
                 -o "utxoz/*:with_tests=False" -o "utxoz/*:with_benchmarks=False" \
                 -o "utxoz/*:with_large_benchmarks=False" \
                 -s compiler.cppstd=23 -s build_type=Release
+              # No kept packages for this lock file: keep what conan install
+              # fetched and built, for the next run on any branch.
+              if [ "$KEPT" = 0 ]; then
+                conan cache save "*:*" --file /out/kth-conan.tgz >/dev/null || rm -f /out/kth-conan.tgz
+              fi
               cmake --preset conan-release -DGLOBAL_BUILD=ON -DENABLE_TEST=ON -DCMAKE_BUILD_TYPE=Release $LAUNCH
               time cmake --build --preset conan-release -j"$(nproc)" --target $TARGETS
               if [ -n "$LAUNCH" ]; then ccache -s; fi
               conan cache clean "*" --source --build --download --temp || true
-              chmod -R a+rwX /ccache /root/.conan2
+              chmod -R a+rwX /ccache /root/.conan2 /out
             '
+        shell: bash
+      # What the build made, for the next row that needs the same kth.
+      - name: Keep the kth build in the registry
+        if: steps.build-kth.outcome == 'success'
+        run: |
+          mapfile -t BINARIES < <(cd kth-src && find build -type f -perm -u+x \( -path '*node-exe*' -name kth -o -name 'kth_*_test' \) | sort)
+          printf '%s\n' "${BINARIES[@]}"
+          scripts/ci_image_cache.sh put "$KTH_BUILD_REF" kth-src "${BINARIES[@]}"
+          if [ -f conan-out/kth-conan.tgz ]; then
+            HASH=$(cat kth-src/conan.lock kth-src/conanfile.py | sha256sum | cut -d' ' -f1)
+            scripts/ci_image_cache.sh put-file "$CI_DEPS:conan-gcc16-$HASH" conan-out/kth-conan.tgz kth-conan.tgz
+          fi
+          scripts/ci_image_cache.sh put "$CI_DEPS:ccache-gcc16-kth-jd" ccache .
         shell: bash
       # kth's node test suite on the built tree, as kth-rows.yml runs it. A
       # failure lets the row run, and fails the job at the end.
@@ -238,13 +291,13 @@ jobs:
           exit $rc
         shell: bash
       - name: Save the Conan packages
-        if: success() && steps.restore-conan.outputs.cache-hit != 'true'
+        if: success() && steps.kth-prebuilt.outputs.hit != 'true' && steps.restore-conan.outputs.cache-hit != 'true'
         uses: actions/cache/save@v6
         with:
           path: conan2
           key: kth-conan2v2-gcc16-${{ hashFiles('kth-src/conan.lock', 'kth-src/conanfile.py') }}
       - name: Save the compiler cache
-        if: always()
+        if: always() && steps.build-kth.outcome != 'skipped'
         uses: actions/cache/save@v6
         with:
           path: ccache
@@ -282,8 +335,17 @@ jobs:
         with:
           path: sv2-apps/target/release/mining_device
           key: jd-mining-device-${{ env.SV2_APPS_REF }}-${{ hashFiles('scripts/patch_mining_device.py') }}-${{ steps.runner-image.outputs.os }}
-      - name: Fetch SRI's mining_device (sv2-apps, pinned)
+      - name: Restore SRI's mining_device from the registry
         if: ${{ !matrix.proposals && steps.mining-device.outputs.cache-hit != 'true' }}
+        id: mining-device-image
+        run: |
+          PATCH=$(sha256sum scripts/patch_mining_device.py | cut -c1-12)
+          REF="$CI_DEPS:mining-device-$SV2_APPS_REF-$PATCH-$ImageOS"
+          echo "MINING_DEVICE_REF=$REF" >> "$GITHUB_ENV"
+          if scripts/ci_image_cache.sh get "$REF" .; then echo "hit=true" >> "$GITHUB_OUTPUT"; fi
+        shell: bash
+      - name: Fetch SRI's mining_device (sv2-apps, pinned)
+        if: ${{ !matrix.proposals && steps.mining-device.outputs.cache-hit != 'true' && steps.mining-device-image.outputs.hit != 'true' }}
         run: |
           sudo apt-get install -y -qq capnproto libcapnp-dev >/dev/null
           git clone --quiet https://github.com/stratum-mining/sv2-apps.git sv2-apps
@@ -296,11 +358,11 @@ jobs:
       # todo!() that panics when kth hands it the pool's extranonce prefix.
       # Patch the pinned tree, then build it.
       - name: Patch mining_device ntime roll and extranonce prefix (test only)
-        if: ${{ !matrix.proposals && steps.mining-device.outputs.cache-hit != 'true' }}
+        if: ${{ !matrix.proposals && steps.mining-device.outputs.cache-hit != 'true' && steps.mining-device-image.outputs.hit != 'true' }}
         run: python3 scripts/patch_mining_device.py sv2-apps/integration-tests/lib/mining_device/mod.rs
         shell: bash
       - name: Build SRI's mining_device (sv2-apps, pinned)
-        if: ${{ !matrix.proposals && steps.mining-device.outputs.cache-hit != 'true' }}
+        if: ${{ !matrix.proposals && steps.mining-device.outputs.cache-hit != 'true' && steps.mining-device-image.outputs.hit != 'true' }}
         run: cargo build --release --locked --manifest-path sv2-apps/Cargo.toml -p integration_tests_sv2 --bin mining_device
         shell: bash
       - name: Keep SRI's mining_device
@@ -309,6 +371,10 @@ jobs:
         with:
           path: sv2-apps/target/release/mining_device
           key: ${{ steps.mining-device.outputs.cache-primary-key }}
+      - name: Keep SRI's mining_device in the registry
+        if: ${{ !matrix.proposals && steps.mining-device.outputs.cache-hit != 'true' && steps.mining-device-image.outputs.hit != 'true' }}
+        run: scripts/ci_image_cache.sh put "$MINING_DEVICE_REF" . sv2-apps/target/release/mining_device
+        shell: bash
       # A branch name, or a full commit id such as the one a live node runs.
       - name: Fetch BCH P2Pool ${{ matrix.p2pool }}
         if: ${{ !matrix.proposals }}
@@ -337,6 +403,14 @@ jobs:
             p2pool/target/release/p2poolv2
             p2pool/target/release/p2poolv2_cli
           key: jd-p2poolv2-${{ steps.p2pool-src.outputs.commit }}-${{ steps.runner-image.outputs.os }}
+      - name: Restore BCH P2Pool from the registry
+        if: ${{ !matrix.proposals && steps.p2pool-bin.outputs.cache-hit != 'true' }}
+        id: p2pool-image
+        run: |
+          REF="$CI_DEPS:p2poolv2-${{ steps.p2pool-src.outputs.commit }}-$ImageOS"
+          echo "P2POOL_REF=$REF" >> "$GITHUB_ENV"
+          if scripts/ci_image_cache.sh get "$REF" .; then echo "hit=true" >> "$GITHUB_OUTPUT"; fi
+        shell: bash
       # The packages are installed with a cached build too, for the libraries
       # the node links to.
       - name: Build BCH P2Pool
@@ -359,6 +433,8 @@ jobs:
             ca-certificates
           if [ "${{ steps.p2pool-bin.outputs.cache-hit }}" = "true" ]; then
             echo "BCH P2Pool ${{ steps.p2pool-src.outputs.commit }} from the Actions cache"
+          elif [ "${{ steps.p2pool-image.outputs.hit }}" = "true" ]; then
+            echo "BCH P2Pool ${{ steps.p2pool-src.outputs.commit }} from the registry"
           else
             # Run from the clone so rustup reads rust-toolchain.toml. -p builds
             # p2poolv2 and p2poolv2_cli; the workspace release profile is fat LTO.
@@ -374,6 +450,10 @@ jobs:
             p2pool/target/release/p2poolv2
             p2pool/target/release/p2poolv2_cli
           key: ${{ steps.p2pool-bin.outputs.cache-primary-key }}
+      - name: Keep BCH P2Pool in the registry
+        if: ${{ !matrix.proposals && steps.p2pool-bin.outputs.cache-hit != 'true' && steps.p2pool-image.outputs.hit != 'true' }}
+        run: scripts/ci_image_cache.sh put "$P2POOL_REF" . p2pool/target/release/p2poolv2 p2pool/target/release/p2poolv2_cli
+        shell: bash
       # P2Pool's library tests under stratum::sv2: the Template Distribution
       # client's, which also cover large_templates' messages, and the rest of
       # its SV2 server's. Line tables only, as P2Pool's rust.yml builds its
