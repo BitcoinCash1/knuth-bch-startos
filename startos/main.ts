@@ -30,7 +30,8 @@ export const main = sdk.setupMain(async ({ effects }) => {
   const rpcPassword = store?.rpcPassword ?? ''
   const utxozEnabled = store?.utxozEnabled ?? true
   const ipcEnabled = store?.ipcEnabled ?? true
-  const sv2Enabled = store?.sv2Enabled ?? false
+  // TEST ONLY: on chipnet the Template Provider is always on (see below).
+  const sv2Enabled = (store?.sv2Enabled ?? false) || network === 'chipnet'
 
   // Tor — get container IP (same pattern as BCHN/BCHD/Flowee)
   const torIp = torEnabled
@@ -53,6 +54,71 @@ export const main = sdk.setupMain(async ({ effects }) => {
     '--network',
     netName,
   ]
+
+  // TEST ONLY, never on master or next: the chipnet backend build
+  // (CyberAshven/kth test/kth-chipnet-backend-1.10.0) runs the Template
+  // Provider with Noise, the Mining Protocol server and the Job Declaration
+  // client against the BCH P2Pool pool (k-nuth/kth#807, #832, #833, #834,
+  // #993, #1005, unmerged). Key files are under the chain data directory so
+  // they stay on the main volume. Command-line options outrank kth.cfg.
+  if (network === 'chipnet') {
+    const sv2MiningAddress =
+      'bchtest:qrzq5f9ltv70u4su7d40agd4nlnp8qlgqcma6x2tvp'
+    const sv2PoolEndpoint = '192.168.0.160:3336'
+    const sv2PoolAuthorityPublicKey =
+      '9brH2jNuXdHcpaGAHaWmDJno8Zhqbi41u63sSeboEmNuPwpCw8c'
+    const sv2UserIdentity =
+      'bchtest:qrzq5f9ltv70u4su7d40agd4nlnp8qlgqcma6x2tvp.kthjd,p2p=tp2pool:qrzq5f9ltv70u4su7d40agd4nlnp8qlgqcpjxs8987'
+    // With a P2Pool Chain Code the P2Pool v2 tag: P2Poolv2 0x0F operator
+    // 0x0F node 0x0F chain, at most 40 bytes, the node line always kept and
+    // the operator line cut to the room left. Otherwise the Coinbase Tag.
+    const p2poolChain = store?.p2poolChain ?? ''
+    const p2poolNode = 'Knuth 1.10.0'
+    const p2poolRoom =
+      40 - ['P2Poolv2', '', p2poolNode, p2poolChain].join('\x0f').length
+    const p2poolOperator = (store?.p2poolOperator ?? '').slice(
+      0,
+      Math.max(0, p2poolRoom),
+    )
+    const sv2CoinbaseTag = p2poolChain
+      ? ['P2Poolv2', p2poolOperator, p2poolNode, p2poolChain].join('\x0f')
+      : (store?.coinbaseTag ?? '')
+    knuthArgs.push(
+      '--sv2.enabled',
+      'true',
+      '--sv2.bind',
+      '0.0.0.0',
+      '--sv2.port',
+      String(sv2Port),
+      '--sv2.noise',
+      'true',
+      '--sv2.static_key_file',
+      `${dataDir}/sv2-static.key`,
+      '--sv2.authority_key_file',
+      `${dataDir}/sv2-authority.key`,
+      '--sv2.mining.enabled',
+      'true',
+      '--sv2.mining.address',
+      sv2MiningAddress,
+      '--sv2.jd.enabled',
+      'true',
+      '--sv2.jd.mining_address',
+      sv2PoolEndpoint,
+      '--sv2.jd.mining_authority_public_key',
+      sv2PoolAuthorityPublicKey,
+      '--sv2.jd.jds_address',
+      sv2PoolEndpoint,
+      '--sv2.jd.jds_authority_public_key',
+      sv2PoolAuthorityPublicKey,
+      '--sv2.jd.user_identity',
+      sv2UserIdentity,
+      '--sv2.jd.mode',
+      'full-template',
+      '--sv2.jd.response_timeout_seconds',
+      '10',
+      ...(sv2CoinbaseTag ? ['--sv2.coinbase_tag', sv2CoinbaseTag] : []),
+    )
+  }
 
   // kth tells chipnet from testnet4 (same network magic) only by
   // net.inbound_port == 48333, and kth.cfg is read after --network, so a port

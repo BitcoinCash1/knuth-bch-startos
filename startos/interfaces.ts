@@ -72,7 +72,8 @@ export const setInterfaces = sdk.setupInterfaces(async ({ effects }) => {
   }
 
   // ── Stratum V2 Template Provider (sv2 build option) ───────────────────────
-  if (store?.sv2Enabled) {
+  // TEST ONLY: on chipnet the Template Provider is always on.
+  if (store?.sv2Enabled || network === 'chipnet') {
     const sv2Multi = sdk.MultiHost.of(effects, 'sv2')
     const sv2Origin = await sv2Multi.bindPort(sv2Port, {
       protocol: null,

@@ -8,7 +8,8 @@ import { IMPOSSIBLE, VersionInfo } from '@start9labs/start-sdk'
 const ALLOW_DOWNGRADE = false
 
 export const current = VersionInfo.of({
-  version: '1.10.0:2',
+  // TEST ONLY: 1.10.1 so a sideload over 1.10.0:x applies. Not a release.
+  version: '1.10.1:0',
   releaseNotes:
     'Knuth 1.10.0: sendrawtransaction now says why a transaction was not ' +
     'accepted. Node Settings has a new Stratum V2 Template Provider option, ' +
