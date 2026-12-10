@@ -8,14 +8,8 @@ import { IMPOSSIBLE, VersionInfo } from '@start9labs/start-sdk'
 const ALLOW_DOWNGRADE = false
 
 export const current = VersionInfo.of({
-  version: '1.10.0:2',
-  releaseNotes:
-    'Knuth 1.10.0: sendrawtransaction now says why a transaction was not ' +
-    'accepted. Node Settings has a new Stratum V2 Template Provider option, ' +
-    'off by default, that serves block templates to Stratum V2 pools on port ' +
-    '3335, unencrypted. Knuth now publishes its network and RPC login for ' +
-    'the services that use it, so they no longer need access to its data. ' +
-    'Existing chain data is kept.',
+  version: '1.11.0:0',
+  releaseNotes: 'Upstream v1.11.0.',
   migrations: {
     // Nothing to move: the public volume is written by init from store.json,
     // and the Template Provider setting defaults to off.
