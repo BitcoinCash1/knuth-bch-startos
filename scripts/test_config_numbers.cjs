@@ -17,7 +17,7 @@ const { shape } = require('../startos/fileModels/knuth.conf.ts')
 const {
   sigopFeeAfterUpdate,
   dustThresholdAfterUpdate,
-} = require('../startos/versions/current.ts')
+} = require('../startos/versions/v1.9.0.1.ts')
 
 test('numeric INI values retain ordinary finite values', () => {
   const parsed = shape.parse({

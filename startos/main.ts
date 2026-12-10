@@ -6,6 +6,7 @@ import {
   networkDbDir,
   networkHostsFile,
   Network,
+  sv2Port,
 } from './utils'
 import { storeJson } from './fileModels/store.json'
 import { knuthConf } from './fileModels/knuth.conf'
@@ -29,6 +30,7 @@ export const main = sdk.setupMain(async ({ effects }) => {
   const rpcPassword = store?.rpcPassword ?? ''
   const utxozEnabled = store?.utxozEnabled ?? true
   const ipcEnabled = store?.ipcEnabled ?? true
+  const sv2Enabled = store?.sv2Enabled ?? false
 
   // Tor — get container IP (same pattern as BCHN/BCHD/Flowee)
   const torIp = torEnabled
@@ -72,6 +74,15 @@ export const main = sdk.setupMain(async ({ effects }) => {
       'rpc.enabled': true,
     })
   }
+
+  // The Stratum V2 Template Provider binds 127.0.0.1 by default; like RPC, it
+  // must bind every interface for pools on this server and the network.
+  await knuthConf.merge(
+    effects,
+    sv2Enabled
+      ? { 'sv2.enabled': true, 'sv2.bind': '0.0.0.0', 'sv2.port': sv2Port }
+      : { 'sv2.enabled': false },
+  )
 
   const knuthSub = await sdk.SubContainer.of(
     effects,
@@ -213,6 +224,22 @@ export const main = sdk.setupMain(async ({ effects }) => {
         netLabel,
       }),
       result: 'success' as const,
+    }
+  }
+
+  // A listening socket on the Template Provider port, from /proc/net/tcp
+  // (state 0A); the image has no netstat or ss.
+  async function sv2Listening(): Promise<boolean> {
+    const port = sv2Port.toString(16).toUpperCase().padStart(4, '0')
+    try {
+      const res = await knuthSub.exec([
+        'sh',
+        '-c',
+        `cat /proc/net/tcp /proc/net/tcp6 2>/dev/null | awk '$2 ~ /:${port}$/ && $4 == "0A"' | grep -q .`,
+      ])
+      return res.exitCode === 0
+    } catch {
+      return false
     }
   }
 
@@ -389,6 +416,35 @@ export const main = sdk.setupMain(async ({ effects }) => {
               message: i18n('${count} peers', { count: String(count) }),
               result: 'success' as const,
             }
+          },
+        },
+        requires: ['primary'],
+      })
+      .addHealthCheck('sv2', {
+        ready: {
+          display: i18n('Stratum V2'),
+          fn: async () => {
+            if (!sv2Enabled) {
+              return {
+                result: 'disabled' as const,
+                message: i18n('Stratum V2 Template Provider is off'),
+              }
+            }
+            const port = String(sv2Port)
+            return (await sv2Listening())
+              ? {
+                  result: 'success' as const,
+                  message: i18n('Template Provider listening on port ${port}', {
+                    port,
+                  }),
+                }
+              : {
+                  result: 'starting' as const,
+                  message: i18n(
+                    'Waiting for the Template Provider on port ${port}',
+                    { port },
+                  ),
+                }
           },
         },
         requires: ['primary'],

@@ -9,8 +9,10 @@ const iniNumber = z
 // Key names follow kth v1.3.0 (k-nuth/kth#515 shortened them: network.* -> net.*,
 // database.* -> db.*, blockchain.* -> chain.*, and relay_transactions moved to
 // [node]). kth calls allow_config_extras(), so stale keys are silently ignored
-// rather than rejected — a wrong name here fails quietly.
-export const shape = z.object({
+// rather than rejected — a wrong name here fails quietly. Checked against
+// kth v1.10.0, whose only new key is fork.peano_activation_time.
+// looseObject: a key set by hand that is not modelled here survives a merge.
+export const shape = z.looseObject({
   // [log]
   'log.debug_file': z.string().catch('/data/debug.log'),
   'log.error_file': z.string().catch('/data/error.log'),
@@ -91,6 +93,9 @@ export const shape = z.object({
   'fork.asert_half_life': iniNumber.optional(),
   'fork.leibniz_activation_time': iniNumber.optional(),
   'fork.cantor_activation_time': iniNumber.optional(),
+  // kth v1.10.0. Unscheduled on every network by default; kth refuses to start
+  // with a date, as the official build lacks the hybrid_signatures option.
+  'fork.peano_activation_time': iniNumber.optional(),
 
   // [db] mempool/reorg pool — "Mempool & Block Policy"
   'db.reorg_pool_limit': iniNumber.catch(100),
@@ -133,6 +138,12 @@ export const shape = z.object({
   'rpc.password': z.string().catch(''),
   'rpc.gbt_cache_size': iniNumber.catch(10),
   'rpc.gbt_store_time': iniNumber.catch(3600),
+
+  // [sv2] — the Stratum V2 Template Provider, compiled in with the sv2 Conan
+  // option. main writes all three on every start from store.json.
+  'sv2.enabled': z.boolean().catch(false),
+  'sv2.bind': z.string().optional(),
+  'sv2.port': iniNumber.optional(),
 })
 
 export const knuthConf = FileHelper.ini(
@@ -231,6 +242,13 @@ export const fullConfigSpec = sdk.InputSpec.of({
       'Expose UTXOZ support capability for compatibility checks in dependent services.',
     ),
     default: true,
+  }),
+  sv2Enabled: sdk.Value.toggle({
+    name: i18n('Stratum V2 Template Provider'),
+    description: i18n(
+      'Serve block templates to Stratum V2 pools and job declarators (Template Distribution Protocol) on port 3335. Knuth serves it unencrypted, so use it only on a network you trust.',
+    ),
+    default: false,
   }),
   torEnabled: sdk.Value.toggle({
     name: i18n('Tor Routing'),

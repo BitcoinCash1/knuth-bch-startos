@@ -1,12 +1,7 @@
 import { VersionInfo } from '@start9labs/start-sdk'
 import { knuthConf } from '../fileModels/knuth.conf'
 import { storeJson } from '../fileModels/store.json'
-import {
-  Network,
-  networkDbDir,
-  networkHostsFile,
-  rootDir,
-} from '../utils'
+import { Network, networkDbDir, networkHostsFile, rootDir } from '../utils'
 import { sdk } from '../sdk'
 import { mainMounts } from '../mounts'
 
@@ -14,7 +9,7 @@ export const v_1_3_0_2 = VersionInfo.of({
   version: '1.3.0:2',
   releaseNotes:
     'Isolate chain and peer data per network (BCHN/BCHD/Flowee layout: mainnet ' +
-    'under /data/blockchain, testnets under /data/<network>/), and pin kth\'s ' +
+    "under /data/blockchain, testnets under /data/<network>/), and pin kth's " +
     'hosts file onto the StartOS volume (it was writing peers.dat to /). Fixes ' +
     'chipnet stuck at 0 peers after a mainnet→chipnet switch, and makes Delete ' +
     'Peer List / Delete Test Network Data hit the right paths.',

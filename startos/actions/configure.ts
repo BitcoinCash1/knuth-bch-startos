@@ -8,7 +8,9 @@ export const configure = sdk.Action.withInput(
 
   async ({ effects }) => ({
     name: i18n('Node Settings'),
-    description: i18n('Core node behavior, database mode, IPC capabilities, and UTXOZ support.'),
+    description: i18n(
+      'Core node behavior, database mode, IPC capabilities, and UTXOZ support.',
+    ),
     warning: null,
     allowedStatuses: 'any',
     group: i18n('Configuration'),
@@ -29,16 +31,21 @@ export const configure = sdk.Action.withInput(
       blockLatencySeconds: conf?.['node.block_latency_seconds'] ?? 60,
       databaseMode: dbMode,
       // dbMaxSize stored as bytes in kth.cfg; show as GB in UI only when pruned
-      dbMaxSize: dbMode === 'pruned' ? Math.round((rawMaxSize as number) / 1e9) : null,
+      dbMaxSize:
+        dbMode === 'pruned' ? Math.round((rawMaxSize as number) / 1e9) : null,
       rpcEnabled: store?.rpcEnabled ?? false,
       ipcEnabled: store?.ipcEnabled ?? true,
       utxozEnabled: store?.utxozEnabled ?? true,
       torEnabled: store?.torEnabled ?? false,
+      sv2Enabled: store?.sv2Enabled ?? false,
     }
   },
 
   async ({ effects, input }) => {
-    const dbMode = (input.databaseMode ?? 'full') as 'full' | 'blocks' | 'pruned'
+    const dbMode = (input.databaseMode ?? 'full') as
+      | 'full'
+      | 'blocks'
+      | 'pruned'
     const dbMaxSizeGb = input.dbMaxSize
     const dbMaxSizeBytes =
       dbMode === 'pruned' && dbMaxSizeGb
@@ -69,9 +76,10 @@ export const configure = sdk.Action.withInput(
       ipcEnabled: input.ipcEnabled ?? true,
       utxozEnabled: input.utxozEnabled ?? true,
       torEnabled: input.torEnabled ?? false,
+      sv2Enabled: input.sv2Enabled ?? false,
     })
 
-    // rpcEnabled/ipcEnabled/utxozEnabled/torEnabled live in store.json, which
+    // rpcEnabled/ipcEnabled/utxozEnabled/torEnabled/sv2Enabled live in store.json, which
     // main reads with .once() — without an explicit restart the toggle would
     // save but never take effect. kth.cfg is watched via .const, but restarting
     // once here covers both.

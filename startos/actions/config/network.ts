@@ -15,10 +15,12 @@ const { InputSpec, Value } = sdk
 const networkSpec = InputSpec.of({
   network: Value.select({
     name: i18n('Network'),
-    description:
-      i18n('Bitcoin Cash network to connect to. Changing this requires a node restart and a separate data directory per network.'),
-    warning:
-      i18n('Switching networks requires a full restart. The node will sync from scratch on the new network. Your mainnet data is preserved separately on disk.'),
+    description: i18n(
+      'Bitcoin Cash network to connect to. Changing this requires a node restart and a separate data directory per network.',
+    ),
+    warning: i18n(
+      'Switching networks requires a full restart. The node will sync from scratch on the new network. Your mainnet data is preserved separately on disk.',
+    ),
     values: {
       mainnet: i18n('Mainnet'),
       testnet3: i18n('Testnet3 (legacy test network)'),
@@ -35,10 +37,12 @@ export const networkConfig = sdk.Action.withInput(
   'network-config',
   async ({ effects: _effects }) => ({
     name: i18n('Network'),
-    description:
-      i18n('Select the Bitcoin Cash network. RPC and P2P ports adjust automatically for the selected network.'),
-    warning:
-      i18n('Changing the network requires a node restart. RPC and P2P ports will change to match the selected network.'),
+    description: i18n(
+      'Select the Bitcoin Cash network. RPC and P2P ports adjust automatically for the selected network.',
+    ),
+    warning: i18n(
+      'Changing the network requires a node restart. RPC and P2P ports will change to match the selected network.',
+    ),
     allowedStatuses: 'any' as const,
     group: i18n('Configuration'),
     visibility: 'enabled' as const,
@@ -78,7 +82,10 @@ export const networkConfig = sdk.Action.withInput(
     return {
       version: '1' as const,
       title: i18n('Network Updated'),
-      message: i18n('Switched Knuth from ${current} to ${next}. Restarting automatically.', { current, next }),
+      message: i18n(
+        'Switched Knuth from ${current} to ${next}. Restarting automatically.',
+        { current, next },
+      ),
       result: null,
     }
   },
