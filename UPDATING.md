@@ -11,8 +11,8 @@ leading `v` (conan wants `1.3.0`, not `v1.3.0`).
 
 ## Applying the bump
 
-`check-upstream.yml` does this daily: it commits the bump to `master` and dispatches
-Tag and Release. `scripts/auto-bump.sh <tag>` validates the tag and rewrites the
+`check-upstream.yml` does this daily: it commits the bump to `master` and pushes
+it with the repository's deploy key, which starts Tag and Release. `scripts/auto-bump.sh <tag>` validates the tag and rewrites the
 Dockerfile pin and package version together before committing. A same-upstream
 tag preserves the current package revision. The parser handles concatenated
 release-note strings and escaped quotes; an unexpected file layout stops the

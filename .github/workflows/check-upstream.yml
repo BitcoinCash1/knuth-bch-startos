@@ -6,7 +6,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: write
+  contents: read
   actions: write
 
 concurrency:
@@ -28,11 +28,14 @@ jobs:
         id: upstream
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          AUTO_BUMP_DEPLOY_KEY: ${{ secrets.AUTO_BUMP_DEPLOY_KEY }}
         run: |
           set -euo pipefail
           # GitHub's latest release endpoint excludes draft/prerelease tags.
           LATEST=$(gh api repos/k-nuth/kth/releases/latest --jq '.tag_name')
-          bash scripts/auto-bump.sh "$LATEST"
+          # The ruleset on master lets only the deploy key push directly, and
+          # its push starts Tag and Release like any other push to master.
+          bash scripts/with-deploy-key.sh bash scripts/auto-bump.sh "$LATEST"
           # Retry a missed/failed release dispatch even if the pins were already
           # committed by the preceding run.
           PACKAGE_VERSION=$(sed -nE "s/^[[:space:]]*version: '([^']+)'.*/\1/p" startos/versions/current.ts)
@@ -43,9 +46,9 @@ jobs:
           fi
         shell: bash
 
-      # GITHUB_TOKEN pushes do not start another workflow automatically.
-      - name: Build and release the validated update
-        if: steps.upstream.outputs.updated == 'true' || steps.upstream.outputs.release_required == 'true'
+      # Retries a release that a previous run's push did not produce.
+      - name: Build and release a missed update
+        if: steps.upstream.outputs.updated != 'true' && steps.upstream.outputs.release_required == 'true'
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: gh workflow run tagAndRelease.yml --ref master
