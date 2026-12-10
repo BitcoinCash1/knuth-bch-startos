@@ -16,6 +16,7 @@ what is specific to running it on StartOS once it is installed.
 - Optional **JSON-RPC**, served by Knuth itself
 - The same multi-network layout as BCHN / BCHD / Flowee: mainnet under `/data/blockchain`, testnets under `/data/<network>/`
 - Optional **Tor** package integration; outbound peer traffic currently uses clearnet
+- Optional **Stratum V2 Template Provider** on port 3335, off by default
 
 ## Getting started
 
@@ -65,12 +66,26 @@ refreshes the corresponding StartOS interface automatically.
 
 Use the **Interfaces** tab for the RPC endpoint other services should call. gRPC is not exposed in this package.
 
+Services on this server that use Knuth (Fulcrum BCH, BCH Explorer, the mining
+pools) read the selected network and the RPC username and password that Knuth
+publishes for them; they have no access to Knuth's own data. Changing the network
+or the RPC credentials reaches them automatically.
+
 ## Configuration
 
 - **Network** — mainnet (default), testnet3, testnet4, scalenet, chipnet, regtest. Switches data directory, P2P port, and RPC port; node restarts automatically. Mainnet data is kept separately when you leave and return.
-- **Node Settings** — database mode (`full` / `blocks` / `pruned`), connections, logging, JSON-RPC, UTXO-Z, IPC, Tor.
+- **Node Settings** — database mode (`full` / `blocks` / `pruned`), connections, logging, JSON-RPC, Stratum V2 Template Provider, UTXO-Z, IPC, Tor.
 
 `full` database mode is required for Fulcrum and BCH Explorer.
+
+## Stratum V2
+
+Turn on **Node Settings → Stratum V2 Template Provider** to serve block templates to
+Stratum V2 pools and job declarators on port 3335 (the same port on every network).
+The **Stratum V2** row on the dashboard turns green once Knuth listens. Knuth serves it
+unencrypted: it has no Noise encryption, mining server or Job Declaration client yet,
+so use it only on a network you trust. Mining pools that use JSON-RPC
+(`getblocktemplatelight` / `submitblocklight`) do not need it.
 
 ## Tor
 

@@ -43,7 +43,9 @@ const rpcPeersSpec = InputSpec.of({
   }),
   hostPoolCapacity: Value.number({
     name: i18n('Host Pool Capacity'),
-    description: i18n('Number of peer addresses kept in the host pool (peers.dat).'),
+    description: i18n(
+      'Number of peer addresses kept in the host pool (peers.dat).',
+    ),
     warning: null,
     required: true,
     default: 10000,
@@ -65,7 +67,9 @@ const rpcPeersSpec = InputSpec.of({
   }),
   connectTimeoutSeconds: Value.number({
     name: i18n('Connect Timeout'),
-    description: i18n('Seconds to wait for a peer connection to be established.'),
+    description: i18n(
+      'Seconds to wait for a peer connection to be established.',
+    ),
     warning: null,
     required: true,
     default: 5,
@@ -92,8 +96,9 @@ const rpcPeersSpec = InputSpec.of({
   }),
   gbtCacheSize: Value.number({
     name: i18n('GBT Job Cache Size'),
-    description:
-      i18n('Number of getblocktemplatelight jobs kept cached for mining pools.'),
+    description: i18n(
+      'Number of getblocktemplatelight jobs kept cached for mining pools.',
+    ),
     warning: null,
     required: true,
     default: 10,
@@ -104,8 +109,9 @@ const rpcPeersSpec = InputSpec.of({
   }),
   gbtStoreTime: Value.number({
     name: i18n('GBT Job Retention'),
-    description:
-      i18n('Seconds a getblocktemplatelight job stays valid before it expires.'),
+    description: i18n(
+      'Seconds a getblocktemplatelight job stays valid before it expires.',
+    ),
     warning: null,
     required: true,
     default: 3600,
@@ -121,8 +127,9 @@ export const rpcPeersSettings = sdk.Action.withInput(
 
   async ({ effects: _effects }) => ({
     name: i18n('RPC & Peers Settings'),
-    description:
-      i18n('Configure RPC server tuning, peer connections, network restrictions, and bandwidth limits.'),
+    description: i18n(
+      'Configure RPC server tuning, peer connections, network restrictions, and bandwidth limits.',
+    ),
     warning: null,
     allowedStatuses: 'any',
     group: i18n('Configuration'),

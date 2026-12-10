@@ -10,10 +10,14 @@ export const manifest = setupManifest({
   marketingUrl: 'https://kth.cash',
   donationUrl: null,
   description: { short, long },
-  volumes: ['main'],
+  volumes: ['main', 'public'],
   images: {
     knuth: {
-      source: { dockerBuild: {} },
+      source: {
+        dockerBuild: {
+          buildArgs: { KTH_BUILD_JOBS: { env: 'KTH_BUILD_JOBS' } },
+        },
+      },
       arch: ['x86_64'],
       emulateMissing: true,
     },
