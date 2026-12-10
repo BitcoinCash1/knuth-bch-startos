@@ -46,7 +46,9 @@ to kth as a getblocktemplate proposal (BIP23). With KTH_JD_EXPECT=refused the
 row passes only if P2Pool refuses every declaration and accepts none for
 300 s, which is what a kth that refuses proposals gets: invalid-template, or
 template-unavailable from P2Pool dafd6ea1 on. Otherwise the row must also
-show no refusal of either kind at all.
+show no refusal of either kind at all. kth starts before P2Pool, which needs
+its node; a JD client that makes one attempt per process spends it before
+P2Pool listens, so that kth is started again, same database, once P2Pool is up.
 
 How a PPLNS block is proven (P2Pool BCH v2, read before changing a row):
 - P2Pool BCH takes the donation and fee per share ("cuts-per-share" in its
@@ -806,14 +808,17 @@ def start_p2pool(binary: str, config: Path, console: str = "p2pool-console.log")
     )
 
 
-def start_kth(image: str, src: Path, binary: str, solo: str, identity: str | None) -> None:
+def start_kth(image: str, src: Path, binary: str, solo: str, identity: str | None,
+              fresh: bool = True) -> None:
     """Without identity (row tdp) kth runs only its Template Provider: no
     Mining Protocol and no JD client. Block announcements need no setting;
-    the branch has #814 merged, so kth announces its blocks to BCHN A."""
+    the branch has #814 merged, so kth announces its blocks to BCHN A.
+    fresh=False keeps the database, for a restart of the same kth."""
     DATA.mkdir(parents=True, exist_ok=True)
     # kth creates and initializes its database only when the directory is
     # absent; a directory that exists is opened as an existing database.
-    shutil.rmtree(DATA / "e2e", ignore_errors=True)
+    if fresh:
+        shutil.rmtree(DATA / "e2e", ignore_errors=True)
     try:
         relative = Path(binary).resolve().relative_to(src.resolve())
     except ValueError:
@@ -880,6 +885,35 @@ def start_kth(image: str, src: Path, binary: str, solo: str, identity: str | Non
             return
         time.sleep(1)
     fail(f"kth did not reach BCHN height {target} within 240s. log tail:\n" + tail(kth_log_text(), 30))
+
+
+# A JD client without the retry of test/kth-jd-reconnect (1564a710) makes one
+# attempt per process: "There is no other reconnect and no alternate pool".
+# With kth as P2Pool's node that attempt comes before P2Pool listens.
+SINGLE_ATTEMPT = re.compile(r"\[sv2 jd\] (?:JDS|pool): [^\n]*; continuing solo mining")
+
+
+def restart_single_attempt_kth(image: str, src: Path, binary: str, solo: str,
+                               identity: str | None) -> None:
+    """With P2Pool listening, start again a kth whose single JD attempt was
+    spent before P2Pool was up. Same database and keys; P2Pool counts a node
+    that does not answer for a few seconds as no template, not an error."""
+    line = SINGLE_ATTEMPT.search(kth_log_text())
+    if line is None:
+        return
+    progress("kth's JD client spent its one attempt before P2Pool listened; "
+             "restarting kth with P2Pool up")
+    EVIDENCE["kth_restarted_for_pool"] = line.group(0)
+    try:
+        subprocess.run(["docker", "stop", "-t", "20", CONTAINER], capture_output=True, timeout=40)
+    except subprocess.TimeoutExpired:
+        fail("docker stop of kth timed out after 40s")
+    # The first run's logs move aside (kept in the evidence directory), so
+    # the checks after this read the restarted kth alone.
+    for name in ("kth-debug.log", "kth-error.log"):
+        if (DATA / name).exists():
+            shutil.move(DATA / name, OUT / name.replace(".log", "-before-restart.log"))
+    start_kth(image, src, binary, solo, identity, fresh=False)
 
 
 def authority_key() -> str:
@@ -1443,8 +1477,8 @@ def record_template_checks(strict: bool = True) -> None:
 
 def row25b(binary: str, pubkey: str, solo: str) -> None:
     progress(f"row {EVIDENCE['row']}: waiting for P2Pool to accept the custom job")
-    # With kth as P2Pool's node, kth started first and its JD client waits out
-    # its retry back-off before it reaches the pool.
+    # With kth as P2Pool's node, kth started first: its JD client waits out
+    # its retry back-off, or kth was started again once P2Pool listened.
     deadline = time.monotonic() + (RECONNECT_BOUND if POOL_NODE == "kth" else 120)
     accepted = False
     while time.monotonic() < deadline:
@@ -2445,12 +2479,12 @@ def run() -> None:
         EVIDENCE["settings"]["sv2_mining_address"] = solo
 
         if POOL_NODE == "kth":
-            # P2Pool reads its node from the start, so kth comes first; kth's
-            # JD client keeps trying the pool until it listens.
+            # P2Pool reads its node from the start, so kth comes first.
             progress("starting kth, P2Pool's node")
             start_kth(image, src, binary, solo, identity)
             progress("starting P2Pool on kth")
             start_p2pool(p2pool_bin, OUT / "p2pool.toml")
+            restart_single_attempt_kth(image, src, binary, solo, identity)
         else:
             progress("starting P2Pool")
             start_p2pool(p2pool_bin, OUT / "p2pool.toml")
