@@ -229,8 +229,10 @@ downgrade the package.
 
 After validation, the updater sets `ARG KNUTH_VERSION` and
 `startos/versions/current.ts` to the new upstream release at revision `:0`, resets
-`ALLOW_DOWNGRADE` to `false`, commits to `master`, and explicitly dispatches Tag
-and Release. A later daily run retries a missing package release. Tag and Release
+`ALLOW_DOWNGRADE` to `false`, commits to `master`, and pushes with the
+repository's `AUTO_BUMP_DEPLOY_KEY` deploy key (the ruleset blocks other direct
+pushes); that push starts Tag and Release. A later daily run dispatches Tag and
+Release again if the package release is still missing. Tag and Release
 checks the binary/RPC again, builds the signed packages with the newest
 `start-cli` (installed by `Start9Labs/start-technologies`' build environment), and
 publishes the GitHub release without moving an existing tag to another commit. A
