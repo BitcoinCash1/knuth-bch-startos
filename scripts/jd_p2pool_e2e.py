@@ -205,6 +205,12 @@ INVALID_TEMPLATE = "pool refused the local custom job: invalid-template"
 # is not a refusal"). Either one is the refusal of a node with no proposals.
 TEMPLATE_UNAVAILABLE = "pool refused the local custom job: template-unavailable"
 NO_PROPOSAL_REFUSALS = (INVALID_TEMPLATE, TEMPLATE_UNAVAILABLE)
+# P2Pool dafd6ea1 on logs this for each declaration it answers with
+# template-unavailable because its node checks no proposals. A kth JD client
+# that takes template-unavailable as "later" (jd_declaration::later in
+# 4c078f7a) logs no refusal for it, only "Pool has no payout outputs for this
+# node's tip yet; asking again" once, so P2Pool's line is the count.
+POOL_NO_PROPOSALS = "the node does not check block proposals"
 POOL_REJECTED = "Rejected declared BCH template"
 # KTH_JD_TAG=1 (row 25b): P2Pool writes the coinbase tag of a job declared on
 # 0x5052. The PPLNS block's scriptSig must be kth's head (the height push, then
@@ -532,6 +538,15 @@ def read_text(path: Path) -> str:
 
 def kth_log_text() -> str:
     parts = [read_text(DATA / "kth-debug.log"), read_text(DATA / "kth-error.log"), read_text(OUT / "kth-docker.log")]
+    return "\n".join(parts)
+
+
+def p2pool_console_text() -> str:
+    """The console logs alone: the file log repeats each line, so a count
+    over p2pool_log_text() would be doubled."""
+    parts = [read_text(OUT / "p2pool-console.log")]
+    if OUT.is_dir():
+        parts += [read_text(path) for path in sorted(OUT.glob("p2pool-console-restart*.log"))]
     return "\n".join(parts)
 
 
@@ -1433,10 +1448,11 @@ def row_refused() -> None:
         time.sleep(2)
     kth_refusals = matching_lines(kth_log_text(), ("pool refused the local custom job",), 1000)
     pool_rejections = matching_lines(p2pool_log_text(), (POOL_REJECTED,), 1000)
+    pool_unchecked = matching_lines(p2pool_console_text(), (POOL_NO_PROPOSALS,), 1000)
     invalid = [line for line in kth_refusals if any(code in line for code in NO_PROPOSAL_REFUSALS)]
-    if not invalid:
+    if not invalid and not pool_unchecked:
         fail(f"row {EVIDENCE['row']}: kth logged no invalid-template or template-unavailable "
-             f"refusal in {REFUSED_WINDOW}s. "
+             f"refusal, and P2Pool no unchecked declaration, in {REFUSED_WINDOW}s. "
              f"refusals: {kth_refusals[-5:]}; P2Pool: {pool_rejections[-5:]}")
     EVIDENCE["assertions"] = {
         "pool_accepted_absent": True,
@@ -1445,10 +1461,14 @@ def row_refused() -> None:
         "other_refusals": len(kth_refusals) - len(invalid),
         "p2pool_rejected_templates": len(pool_rejections),
         "first_p2pool_rejection": pool_rejections[0] if pool_rejections else None,
+        "p2pool_node_checks_no_proposals": len(pool_unchecked),
+        "first_p2pool_unchecked": pool_unchecked[0] if pool_unchecked else None,
     }
-    progress(f"row {EVIDENCE['row']}: {len(invalid)} declarations refused for want of a proposal check "
+    progress(f"row {EVIDENCE['row']}: none accepted; {len(invalid)} declarations refused in kth's log "
              f"({EVIDENCE['assertions']['invalid_template_refusals']} invalid-template, "
-             f"{EVIDENCE['assertions']['template_unavailable_refusals']} template-unavailable), none accepted")
+             f"{EVIDENCE['assertions']['template_unavailable_refusals']} template-unavailable), "
+             f"{len(pool_unchecked)} answered template-unavailable by P2Pool because its node "
+             "checks no proposals")
 
 
 def record_template_checks(strict: bool = True) -> None:
@@ -1458,6 +1478,7 @@ def record_template_checks(strict: bool = True) -> None:
     kth_refusals = matching_lines(kth_log_text(), ("pool refused the local custom job",), 1000)
     pool_rejections = matching_lines(p2pool_log_text(), (POOL_REJECTED,), 1000)
     accepted = len(ACCEPTED.findall(kth_log_text()))
+    pool_unchecked = matching_lines(p2pool_console_text(), (POOL_NO_PROPOSALS,), 1000)
     EVIDENCE["template_checks"] = {
         "pool_node": POOL_NODE,
         "declarations_accepted": accepted,
@@ -1466,13 +1487,15 @@ def record_template_checks(strict: bool = True) -> None:
         "kth_refusals": kth_refusals[-20:],
         "p2pool_rejected_templates": len(pool_rejections),
         "p2pool_rejections": pool_rejections[-20:],
+        "p2pool_node_checks_no_proposals": len(pool_unchecked),
     }
     checks = EVIDENCE["template_checks"]
     if (strict and POOL_NODE == "kth" and EXPECT != "refused"
-            and (checks["invalid_template_refusals"] or checks["template_unavailable_refusals"])):
+            and (checks["invalid_template_refusals"] or checks["template_unavailable_refusals"]
+                 or pool_unchecked)):
         fail(f"row {EVIDENCE['row']}: P2Pool refused a job kth declared as invalid-template "
-             f"or template-unavailable: "
-             f"{kth_refusals[-3:]}; P2Pool: {pool_rejections[-3:]}")
+             f"or template-unavailable, or found kth checks no proposals: "
+             f"{kth_refusals[-3:]}; P2Pool: {(pool_rejections + pool_unchecked)[-3:]}")
 
 
 def row25b(binary: str, pubkey: str, solo: str) -> None:
