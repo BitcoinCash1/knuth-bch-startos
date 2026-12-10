@@ -19,6 +19,11 @@ by one. Three rows are expected to differ and are reported, not failed:
   header validation checks the version before the median time past, BCHN's
   ContextualCheckBlockHeader the other way round.
 
+Then each limit is proposed one step on either side: the coinbase at subsidy
+plus fees, the median time past and one second after it, two hours ahead of
+the clock and one second more, and a block of exactly 32,000,000 bytes and
+one byte more.
+
 Then the valid proposal is mined (regtest proof of work, a few nonces) and
 submitted to BCHN, kth must connect it, and both must answer "duplicate".
 Nothing proposed may be stored: neither node may know a proposed block that
@@ -53,6 +58,10 @@ BCHN_DIR = Path("/tmp/bchn-proposal")
 DATA = Path("/tmp/kth-proposal-data")
 OUT = Path(sys.argv[1] if len(sys.argv) > 1 else "e2e-out").resolve()
 CHAIN_LENGTH = 1400
+# Regtest's block size limit on both nodes: 32,000,000 bytes (BCHN
+# DEFAULT_CONSENSUS_BLOCK_SIZE, kth max_block_size::regtest), the floor of
+# ABLA's limit while blocks stay small.
+SIZE_LIMIT = 32_000_000
 # Rows whose answers differ for a reason outside proposal mode; see above.
 EXPECTED_DIFFERENCES = {
     "bad-cb-height": "BCHN 29.2.0 regtest has no BIP34 (BIP34Height 100000000); kth regtest enforces it",
@@ -126,7 +135,7 @@ def rpc_wait(node, name: str, seconds: int = 180) -> None:
 
 def propose(node, data: str):
     """The node's answer to a proposal: its result, or its error as code: message."""
-    result, error = call(node, "getblocktemplate", {"mode": "proposal", "data": data})
+    result, error = call(node, "getblocktemplate", {"mode": "proposal", "data": data}, timeout=600)
     if error is not None:
         if isinstance(error, dict) and "code" in error:
             return f"error {error['code']}: {error.get('message')}"
@@ -366,6 +375,24 @@ def run() -> None:
     # itself, and has the root of [coinbase, x, y] (CVE-2012-2459).
     repeated_pair = [coinbase(new_height, subsidy + fee), pair[0], pair[1], pair[1]]
 
+    def sized_block(target: int) -> bytes:
+        """A valid block of exactly `target` bytes: 32 spends of mature coinbases
+        (heights 4..35), each with one zero-filled output, in canonical order."""
+        count = 32
+        cb = coinbase(new_height, subsidy + count * fee)
+        overhead = 80 + len(varint(count + 1)) + len(cb) + count * 66
+        per, rest = divmod(target - overhead, count)
+        assert 65536 <= per and per + rest <= 999_934, (per, rest)
+        spends = []
+        for i in range(count):
+            funding_txid, funding_value = coinbase_output(4 + i)
+            length = per + (rest if i == count - 1 else 0)
+            spends.append(tx(2, [(bytes.fromhex(funding_txid)[::-1], 0, push(TRUE_SCRIPT))],
+                             [(funding_value - fee, b"\x00" * length)]))
+        raw = block(tip, now, bits, [cb] + canonical(spends))
+        assert len(raw) == target, (len(raw), target)
+        return raw
+
     cases = [
         ("valid", valid.hex()),
         ("wrong parent", block(parent, now, bits, [coinbase(height, subsidy + fee), valid_spend]).hex()),
@@ -393,6 +420,14 @@ def run() -> None:
                                                  valid_spend]).hex()),
         ("undersize", block(tip, now, bits, [coinbase(new_height, subsidy, small=True)]).hex()),
         ("does not decode", "00"),
+        # One step on either side of each limit.
+        ("coinbase at subsidy + fees (exact)", valid.hex()),
+        ("time at MTP + 1", block(tip, mtp + 1, bits, valid_txs).hex()),
+        ("time at MTP", block(tip, mtp, bits, valid_txs).hex()),
+        ("time at now + 7200", lambda t: block(tip, t + 7200, bits, valid_txs).hex()),
+        ("time at now + 7201", lambda t: block(tip, t + 7201, bits, valid_txs).hex()),
+        (f"size {SIZE_LIMIT} bytes (the limit)", sized_block(SIZE_LIMIT).hex()),
+        (f"size {SIZE_LIMIT + 1} bytes (1 over)", sized_block(SIZE_LIMIT + 1).hex()),
     ]
 
     rows = []
@@ -400,8 +435,22 @@ def run() -> None:
         before = (call(BCHN, "getbestblockhash")[0], call(KTH, "getbestblockhash")[0])
         if before[0] != before[1]:
             fail(f"the nodes are on different tips before '{name}': {before}")
-        bchn = propose(BCHN, data)
-        kth = propose(KTH, data)
+        if callable(data):
+            # Built from the clock: both answers count only when they came
+            # within the second the block was built in.
+            for _ in range(10):
+                second = int(time.time())
+                built = data(second)
+                bchn = propose(BCHN, built)
+                kth = propose(KTH, built)
+                if int(time.time()) == second:
+                    break
+            else:
+                fail(f"'{name}' could not be answered by both within one second")
+            data = built
+        else:
+            bchn = propose(BCHN, data)
+            kth = propose(KTH, data)
         match = bchn == kth
         row = {"case": name, "bchn": bchn, "kth": kth, "match": match}
         if not match and name in EXPECTED_DIFFERENCES:
@@ -413,7 +462,7 @@ def run() -> None:
     # Nothing proposed was stored: neither node knows a proposed block.
     stored = []
     for name, data in cases:
-        if name.startswith("duplicate") or len(data) < 160:
+        if callable(data) or name.startswith("duplicate") or len(data) < 160:
             continue
         hash_display = block_hash(bytes.fromhex(data))
         for node, label in ((BCHN, "BCHN"), (KTH, "kth")):

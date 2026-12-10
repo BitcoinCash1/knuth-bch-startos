@@ -24,39 +24,40 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          # P2Pool writes the coinbase tag of a job declared on 0x5052
-          # (P2Pool #238 57426dfe): kth sends its scriptSig head (the height
-          # push and a four-byte generation push), its operator name and its
-          # subversion, and declares the prefix P2Pool answers. Row 25b must
-          # mine a PPLNS block whose scriptSig is that head, then one push of
-          # P2Pool's tag "P2Poolv2", the operator line, "Knuth <version>" and
-          # the chain line P2Pool logs (KTH_JD_TAG=1). kth builds with the
-          # Conan option sv2, and kth_node_sv2_test runs on the same build.
-          # tag-0x5052: #834 f3af1976 with the change (test/jd-payout-tag-
-          # names, 4c078f7a), no operator name, so "Unknown".
-          - name: tag-0x5052
+          # BIP23 proposals on kth rpc/getblocktemplate-proposal-v2 (9e43cae8,
+          # k-nuth/kth#1169 on master 19b1008b): scripts/proposal_e2e.py sends
+          # the same proposals to kth and to BCHN 29.2.0 on one regtest chain
+          # and compares the answers one by one, including each limit one step
+          # on either side; kth's blockchain and node test suites run on the
+          # same build. No P2Pool and no mining device.
+          - name: proposals-vs-bchn
+            branch: rpc/getblocktemplate-proposal-v2
+            proposals: true
+            blockchain: true
+            node_tests: true
+          # Row 25b with P2Pool's own node set to kth instead of BCHN
+          # (KTH_JD_POOL_NODE=kth), so P2Pool 57426dfe checks every
+          # Full-Template job kth declares with a proposal to kth. Before:
+          # the JD build test/jd-payout-tag-names (4c078f7a), whose
+          # getblocktemplate refuses proposals; P2Pool must refuse every
+          # declaration for 300 s (KTH_JD_EXPECT=refused; this P2Pool answers
+          # template-unavailable). After: the same build with the two #1169
+          # commits (test/jd-bip23-proposal, e4c625ed); P2Pool must accept the
+          # declarations, count a share and pay a PPLNS block, with no
+          # invalid-template or template-unavailable refusal. kth's blockchain
+          # and node tests run on the after build.
+          - name: pool-on-kth-before
             branch: test/jd-payout-tag-names
             row: "25b"
             p2pool: 57426dfe25c1ba2954410c2ae10cef73baf03cce
-            tag: true
-            node_tests: true
-          # tag-names-1012: #1012 with the change (test/coinbase-tag-names,
-          # 1ceab84f) sends sv2.coinbase_tag as the operator name. P2Pool trims
-          # it and cuts it to what the node line leaves of the tag.
-          - name: tag-names-1012
-            branch: test/coinbase-tag-names
+            pool_node: kth
+            expect: refused
+          - name: pool-on-kth-after
+            branch: test/jd-bip23-proposal
             row: "25b"
             p2pool: 57426dfe25c1ba2954410c2ae10cef73baf03cce
-            tag: true
-            operator: '  CyberAshven Knuth harness on a GitHub runner row 25b  '
-            node_tests: true
-          # lt-names-835: #835 with the change (test/jd-large-templates-names,
-          # 8bc1bd61) declares a template beyond the standard Job Declaration
-          # limits (0x4C54) on the new 0x5052 layout.
-          - name: lt-names-835
-            branch: test/jd-large-templates-names
-            row: "25c"
-            p2pool: 57426dfe25c1ba2954410c2ae10cef73baf03cce
+            pool_node: kth
+            blockchain: true
             node_tests: true
     name: kth ${{ matrix.name }}
     runs-on: ubuntu-latest
