@@ -12,6 +12,8 @@
 #       Tar <path>... (relative to <dir>) into /payload.tgz and push <ref>.
 #   ci_image_cache.sh put-file <ref> <file> <name>
 #       Push <file> as /<name>.
+#   ci_image_cache.sh put-dir <ref> <dir>
+#       Push each file in <dir> as /<its name>, for get with [file].
 #
 # A put never fails the job: the product is rebuilt next time.
 set -euo pipefail
@@ -72,8 +74,16 @@ case $cmd in
     printf 'FROM scratch\nCOPY %s /%s\n' "$name" "$name" > "$work/Dockerfile"
     push_dir "$work"
     ;;
+  put-dir)
+    src=$1
+    work=$(mktemp -d)
+    trap 'rm -rf "$work"' EXIT
+    cp "$src"/* "$work/"
+    printf 'FROM scratch\nCOPY . /\n' > "$work/Dockerfile"
+    push_dir "$work"
+    ;;
   *)
-    echo "usage: $0 get|put|put-file ..." >&2
+    echo "usage: $0 get|put|put-file|put-dir ..." >&2
     exit 2
     ;;
 esac

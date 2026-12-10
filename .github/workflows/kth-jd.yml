@@ -249,12 +249,20 @@ jobs:
           scripts/ci_image_cache.sh put "$CI_DEPS:ccache-gcc16-kth-jd" ccache .
         shell: bash
       # kth's node test suite on the built tree, as kth-rows.yml runs it. A
-      # failure lets the row run, and fails the job at the end.
+      # failure lets the row run, and fails the job at the end. A suite that
+      # passed on this exact build (KTH_BUILD_REF) in any earlier run is not run
+      # again: its passing log is kept in the registry and restored here.
       - name: Run kth's node tests
         id: node_tests
         if: matrix.node_tests
         continue-on-error: true
         run: |
+          if scripts/ci_image_cache.sh get "$KTH_BUILD_REF-node-passed" . node-tests.log; then
+            scripts/ci_image_cache.sh get "$KTH_BUILD_REF-node-passed" . node-sv2-tests.log 2>/dev/null || true
+            echo "kth's node tests already passed on this build; their log:"
+            tail -5 node-tests.log
+            exit 0
+          fi
           TEST=$(find kth-src/build -name kth_node_test -type f -perm -u+x | head -1)
           if [ -z "$TEST" ]; then echo "missing kth_node_test under kth-src/build"; exit 1; fi
           rc=0
@@ -273,6 +281,12 @@ jobs:
           elif grep -q -F '"sv2": [True, False]' kth-src/conanfile.py; then
             echo "missing kth_node_sv2_test under kth-src/build"; rc=1
           fi
+          if [ "$rc" = 0 ]; then
+            mkdir -p node-passed
+            cp node-tests.log node-passed/
+            if [ -f node-sv2-tests.log ]; then cp node-sv2-tests.log node-passed/; fi
+            scripts/ci_image_cache.sh put-dir "$KTH_BUILD_REF-node-passed" node-passed
+          fi
           exit $rc
         shell: bash
       # kth's blockchain test suite on the built tree, as kth-rows.yml runs
@@ -282,12 +296,20 @@ jobs:
         if: matrix.blockchain
         continue-on-error: true
         run: |
+          if scripts/ci_image_cache.sh get "$KTH_BUILD_REF-blockchain-passed" . blockchain-tests.log; then
+            echo "kth's blockchain tests already passed on this build; their log:"
+            tail -5 blockchain-tests.log
+            exit 0
+          fi
           TEST=$(find kth-src/build -name kth_blockchain_test -type f -perm -u+x | head -1)
           if [ -z "$TEST" ]; then echo "missing kth_blockchain_test under kth-src/build"; exit 1; fi
           rc=0
           docker run --rm --platform linux/amd64 -v "$PWD/kth-src:/src" -w "/src/$(dirname "${TEST#kth-src/}")" "$IMAGE"             bash -c "timeout --kill-after=30 1800 ./kth_blockchain_test --reporter compact" > blockchain-tests.log 2>&1 || rc=$?
           tail -5 blockchain-tests.log
           echo "kth_blockchain_test exit $rc"
+          if [ "$rc" = 0 ]; then
+            scripts/ci_image_cache.sh put-file "$KTH_BUILD_REF-blockchain-passed" blockchain-tests.log blockchain-tests.log
+          fi
           exit $rc
         shell: bash
       - name: Save the Conan packages
