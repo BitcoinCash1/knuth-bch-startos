@@ -4,6 +4,9 @@ export const generateRpcPassword = (): string => randomBytes(32).toString('hex')
 
 export const peerInterfaceId = 'peer'
 export const rpcInterfaceId = 'rpc'
+export const sv2InterfaceId = 'sv2'
+// Stratum V2 Template Provider, the same port on every network.
+export const sv2Port = 3335
 export const rootDir = '/data'
 
 // ── Network types ─────────────────────────────────────────────────────────────

@@ -10,8 +10,9 @@ const { InputSpec, Value } = sdk
 const mempoolPolicySpec = InputSpec.of({
   byteFeeSatoshis: Value.number({
     name: i18n('Minimum Relay Fee'),
-    description:
-      i18n('Minimum fee in satoshis per byte required for a transaction to be relayed and mined.'),
+    description: i18n(
+      'Minimum fee in satoshis per byte required for a transaction to be relayed and mined.',
+    ),
     warning: null,
     required: true,
     default: 1,
@@ -22,8 +23,9 @@ const mempoolPolicySpec = InputSpec.of({
   }),
   sigopFeeSatoshis: Value.number({
     name: i18n('Sigop Fee'),
-    description:
-      i18n('Fee in satoshis charged per signature operation when evaluating transaction cost.'),
+    description: i18n(
+      'Fee in satoshis charged per signature operation when evaluating transaction cost.',
+    ),
     warning: null,
     required: true,
     default: 0,
@@ -34,8 +36,9 @@ const mempoolPolicySpec = InputSpec.of({
   }),
   minimumOutputSatoshis: Value.number({
     name: i18n('Dust Threshold'),
-    description:
-      i18n('Outputs below this value are treated as dust and will not be relayed.'),
+    description: i18n(
+      'Outputs below this value are treated as dust and will not be relayed.',
+    ),
     warning: null,
     required: true,
     default: 0,
@@ -46,19 +49,23 @@ const mempoolPolicySpec = InputSpec.of({
   }),
   relayTransactions: Value.toggle({
     name: i18n('Relay Transactions'),
-    description:
-      i18n('Relay unconfirmed transactions to peers. Disable to run as a blocks-only node.'),
+    description: i18n(
+      'Relay unconfirmed transactions to peers. Disable to run as a blocks-only node.',
+    ),
     default: true,
   }),
   refreshTransactions: Value.toggle({
     name: i18n('Refresh Transactions'),
-    description: i18n('Re-announce unconfirmed transactions that peers have not seen.'),
+    description: i18n(
+      'Re-announce unconfirmed transactions that peers have not seen.',
+    ),
     default: true,
   }),
   reorgPoolLimit: Value.number({
     name: i18n('Reorg Pool Limit'),
-    description:
-      i18n('Number of blocks worth of transactions kept available for re-insertion after a chain reorganization.'),
+    description: i18n(
+      'Number of blocks worth of transactions kept available for re-insertion after a chain reorganization.',
+    ),
     warning: null,
     required: true,
     default: 100,
@@ -69,8 +76,9 @@ const mempoolPolicySpec = InputSpec.of({
   }),
   reorganizationLimit: Value.number({
     name: i18n('Maximum Reorganization Depth'),
-    description:
-      i18n('Deepest chain reorganization the node will accept. 0 disables the limit.'),
+    description: i18n(
+      'Deepest chain reorganization the node will accept. 0 disables the limit.',
+    ),
     warning: null,
     required: true,
     default: 256,
@@ -86,8 +94,9 @@ export const mempoolPolicy = sdk.Action.withInput(
 
   async ({ effects: _effects }) => ({
     name: i18n('Mempool & Block Policy'),
-    description:
-      i18n('Configure relay fees, dust threshold, transaction relay, and reorganization limits.'),
+    description: i18n(
+      'Configure relay fees, dust threshold, transaction relay, and reorganization limits.',
+    ),
     warning: null,
     allowedStatuses: 'any',
     group: i18n('Configuration'),

@@ -9,10 +9,12 @@ export const deletePeerList = sdk.Action.withoutInput(
   'delete-peer-list',
   async ({ effects: _effects }) => ({
     name: i18n('Delete Peer List'),
-    description:
-      i18n('Delete the peer hosts file to reset the address database. The node will rebuild it from DNS seeds on next startup.'),
-    warning:
-      i18n('All known peer addresses will be lost. The node will need to rediscover peers on next startup, which may take a few minutes.'),
+    description: i18n(
+      'Delete the peer hosts file to reset the address database. The node will rebuild it from DNS seeds on next startup.',
+    ),
+    warning: i18n(
+      'All known peer addresses will be lost. The node will need to rediscover peers on next startup, which may take a few minutes.',
+    ),
     allowedStatuses: 'only-stopped' as const,
     group: i18n('Maintenance'),
     visibility: 'enabled' as const,
@@ -23,8 +25,7 @@ export const deletePeerList = sdk.Action.withoutInput(
     const conf = await knuthConf.read().once()
     // Prefer the path kth is actually configured to use; fall back to the
     // per-network default. Also sweep legacy locations from earlier packages.
-    const hostsFile =
-      conf?.['net.hosts_file'] || networkHostsFile(network)
+    const hostsFile = conf?.['net.hosts_file'] || networkHostsFile(network)
     const legacy = [
       `${rootDir}/peers.dat`,
       `${rootDir}/blockchain/peers.dat`,
@@ -49,7 +50,10 @@ export const deletePeerList = sdk.Action.withoutInput(
     return {
       version: '1' as const,
       title: i18n('Peer List Deleted'),
-      message: i18n('Peer hosts file removed (${hostsFile}). The node will rebuild it from DNS seeds on next startup.', { hostsFile }),
+      message: i18n(
+        'Peer hosts file removed (${hostsFile}). The node will rebuild it from DNS seeds on next startup.',
+        { hostsFile },
+      ),
       result: null,
     }
   },

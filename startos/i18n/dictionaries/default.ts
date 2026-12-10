@@ -197,6 +197,14 @@ const dict = {
   'Unable to verify synchronization — enable JSON-RPC (${netLabel})': 181,
   'Waiting for current peer status (${netLabel})': 182,
   'Waiting for a readable validated block tip (${netLabel})': 183,
+  // Stratum V2 Template Provider
+  'Stratum V2 Template Provider': 184,
+  'Serve block templates to Stratum V2 pools and job declarators (Template Distribution Protocol) on port 3335. Knuth serves it unencrypted, so use it only on a network you trust.': 185,
+  'Stratum V2': 186,
+  'Stratum V2 Template Provider is off': 187,
+  'Template Provider listening on port ${port}': 188,
+  'Waiting for the Template Provider on port ${port}': 189,
+  'Block templates for Stratum V2 pools and job declarators, unencrypted': 190,
 } as const
 
 /**

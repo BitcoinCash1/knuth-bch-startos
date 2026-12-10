@@ -2,12 +2,12 @@
 # Build the released node with the upstream recipe, k-nuth/docker-images
 # kth/Dockerfile at 8a75ca809d2cb8b25d13c8f58a8b8ea0fc8a5b56 (#10: GCC 16.2,
 # which kth requires since 1.6.0; #13: rpc=jsonrpc, the RPC backend option kth
-# has taken since 1.6.0 in place of rpc=True). The official
-# GHCR image now includes RPC, but currently rejects pulls from this package.
-# Keep the upstream toolchain and Conan options here until that image is
-# accessible. Release checks prefer the official image and otherwise validate
-# this source build. No node patches are applied to the released binary. The one difference from that
-# recipe is the Conan upgrade below, without which it cannot build kth 1.5.0.
+# has taken since 1.6.0 in place of rpc=True). The official ghcr.io/k-nuth/kth
+# image is built without the sv2 option, so the package builds kth itself.
+# Release checks validate the binary version and JSON-RPC on the official image
+# and otherwise on this source build. No node patches are applied to the
+# released binary. Two differences from that recipe: the Conan upgrade below,
+# without which it cannot build kth 1.5.0, and the sv2 option.
 #
 # Cross-compiled with pure Go-style static linkage is not applicable; kth is C++,
 # so this stage uses the project's own toolchain image to match the compile
@@ -20,8 +20,11 @@ ARG TOOLCHAIN=kthnode/gcc16-ubuntu24.04@sha256:cde0d8a8b911ba290e4019fa4fac81723
 FROM --platform=linux/amd64 ${TOOLCHAIN} AS kth-build
 
 # kth release version WITHOUT the leading "v" (conan wants 1.3.0, not v1.3.0).
-ARG KNUTH_VERSION=1.9.0
+ARG KNUTH_VERSION=1.10.0
 ARG CURRENCY=BCH
+# Compile jobs; unset uses every CPU. Local builds cap it through the
+# KTH_BUILD_JOBS environment variable (see buildArgs in the manifest).
+ARG KTH_BUILD_JOBS=
 
 # kthbuild is required to load the kth conan recipe. Conan is upgraded the same
 # way kth's own CI does (ci_utils setup-conan: newest Conan 2): the pinned
@@ -35,12 +38,17 @@ RUN pip install --no-cache-dir --upgrade "conan>=2.25,<3" "kthbuild>=4,<5"
 # `tests=False` keeps the VMB test suite out of a source build.
 # `rpc=jsonrpc` compiles in the JSON-RPC server (kth's default backend). The two
 # boost options are the upstream recipe's, from its move to GCC 16.2.
+# `sv2=True` compiles in the Stratum V2 Template Provider,
+# which the official image leaves out; it stays off unless Node Settings turns
+# it on.
 RUN conan profile detect --force \
  && conan remote add kth https://packages.kth.cash/api/ --force \
  && conan install --requires=kth/${KNUTH_VERSION} \
+      ${KTH_BUILD_JOBS:+-c tools.build:jobs=${KTH_BUILD_JOBS}} \
       --deployer=direct_deploy --output-folder=/deploy --build=missing \
       -o "kth/*:currency=${CURRENCY}" \
       -o "kth/*:rpc=jsonrpc" \
+      -o "kth/*:sv2=True" \
       -o "kth/*:tests=False" \
       -o "utxoz/*:with_tests=False" \
       -o "utxoz/*:with_benchmarks=False" \
