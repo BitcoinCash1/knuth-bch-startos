@@ -4,17 +4,19 @@ import {
   networkPorts,
   networkName,
   networkDbDir,
-  internalRpcPort,
+  networkHostsFile,
   Network,
+  sv2Port,
 } from './utils'
-import { storeJson } from './file-models/store.json'
-import { knuthConf } from './file-models/knuth.conf'
+import { storeJson } from './fileModels/store.json'
+import { knuthConf } from './fileModels/knuth.conf'
 import { mainMounts } from './mounts'
+import { i18n } from './i18n'
 
 export { mainMounts }
 
 export const main = sdk.setupMain(async ({ effects }) => {
-  console.log('Starting Knuth!')
+  console.log(i18n('Starting Knuth!'))
 
   const store = await storeJson.read().once()
   const network: Network = store?.network ?? 'mainnet'
@@ -28,6 +30,7 @@ export const main = sdk.setupMain(async ({ effects }) => {
   const rpcPassword = store?.rpcPassword ?? ''
   const utxozEnabled = store?.utxozEnabled ?? true
   const ipcEnabled = store?.ipcEnabled ?? true
+  const sv2Enabled = store?.sv2Enabled ?? false
 
   // Tor — get container IP (same pattern as BCHN/BCHD/Flowee)
   const torIp = torEnabled
@@ -51,15 +54,35 @@ export const main = sdk.setupMain(async ({ effects }) => {
     netName,
   ]
 
-  // Public RPC is the compatibility sidecar. kth itself only binds localhost
-  // so dependents never hit the stub getblock / missing getnetworkinfo.
+  // kth tells chipnet from testnet4 (same network magic) only by
+  // net.inbound_port == 48333, and kth.cfg is read after --network, so a port
+  // left over from another network silently runs testnet4 parameters on
+  // chipnet. Reassert the active network's port, chain directory and hosts
+  // file on every start.
+  await knuthConf.merge(effects, {
+    'net.inbound_port': networkPorts[network].peer,
+    'net.hosts_file': networkHostsFile(network),
+    'db.directory': dataDir,
+  })
+
+  // kth serves the public per-network RPC port itself. It must bind every
+  // interface so dependents can reach it from their own containers.
   if (rpcEnabled) {
     await knuthConf.merge(effects, {
-      'rpc.bind': '127.0.0.1',
-      'rpc.port': internalRpcPort,
+      'rpc.bind': '::',
+      'rpc.port': rpcPort,
       'rpc.enabled': true,
     })
   }
+
+  // The Stratum V2 Template Provider binds 127.0.0.1 by default; like RPC, it
+  // must bind every interface for pools on this server and the network.
+  await knuthConf.merge(
+    effects,
+    sv2Enabled
+      ? { 'sv2.enabled': true, 'sv2.bind': '::', 'sv2.port': sv2Port }
+      : { 'sv2.enabled': false },
+  )
 
   const knuthSub = await sdk.SubContainer.of(
     effects,
@@ -70,7 +93,7 @@ export const main = sdk.setupMain(async ({ effects }) => {
 
   // Helper: JSON-RPC via curl (no knuth-cli). Retry transient attach failures
   // the way BCHN retries bitcoin-cli under mount-namespace pressure.
-  async function rpcCall(method: string, port: number = internalRpcPort) {
+  async function rpcCall(method: string, params: unknown[] = []) {
     const args = [
       'curl',
       '-s',
@@ -81,11 +104,8 @@ export const main = sdk.setupMain(async ({ effects }) => {
       '-H',
       'content-type: application/json',
       '-d',
-      JSON.stringify({ jsonrpc: '2.0', id: 1, method, params: [] }),
-      // Primary ready must probe kth on the internal port (sidecar needs
-      // primary up). Sync health prefers the sidecar, which lifts stale
-      // kth `blocks` to the blk*.dat tip.
-      `http://127.0.0.1:${port}/`,
+      JSON.stringify({ jsonrpc: '2.0', id: 1, method, params }),
+      `http://127.0.0.1:${rpcPort}/`,
     ]
     let lastErr: unknown
     for (let attempt = 0; attempt < 3; attempt++) {
@@ -99,15 +119,13 @@ export const main = sdk.setupMain(async ({ effects }) => {
     throw lastErr
   }
 
-  // debug.log is huge and chatty. Pull only the sync/peer lines from the
-  // last 2 MiB — a raw `tail -n 400` is all handshake noise and misses
-  // "Fully synced" / "Peers:".
+  // Read a bounded tail because the debug log can be several gigabytes.
   async function debugLogSnippet(): Promise<string> {
     try {
       const res = await knuthSub.exec([
         'sh',
         '-c',
-        "tail -c 2000000 /data/debug.log 2>/dev/null | grep -E 'Fully synced at height|Stats: .* blocks at height|Peers:|Validation complete:|header_height=|block_height=' | tail -n 80 || true",
+        "tail -c 2000000 /data/debug.log 2>/dev/null | grep 'Peers:' | tail -n 10 || true",
       ])
       return String(res.stdout ?? '')
     } catch {
@@ -116,37 +134,113 @@ export const main = sdk.setupMain(async ({ effects }) => {
   }
 
   function parsePeerCount(log: string): number | null {
-    const matches = [...log.matchAll(/Peers:\s+(\d+)\s*\/\s*(\d+)/g)]
-    const last = matches.at(-1)
-    return last ? Number(last[1]) : null
+    const lines = log.trim().split('\n')
+    for (const line of lines.reverse()) {
+      const match = line.match(/Peers:\s+(\d+)\s*\/\s*\d+/)
+      if (!match) continue
+      const timestamp = line.match(
+        /^\[(\d{4}-\d\d-\d\d \d\d:\d\d:\d\d(?:\.\d+)?)\]/,
+      )
+      if (!timestamp) return null
+      const age = Date.now() - Date.parse(timestamp[1].replace(' ', 'T') + 'Z')
+      return Number.isFinite(age) && age >= -60_000 && age < 120_000
+        ? Number(match[1])
+        : null
+    }
+    return null
   }
 
-  function parseLogHeights(
-    log: string,
-  ): { blocks: number; headers: number } | null {
-    // Knuth's own coordinator is the source of truth. RPC getblockchaininfo
-    // often reports blocks=0 / genesis even after "Fully synced at height N".
-    const fully = [...log.matchAll(/Fully synced at height (\d+)/g)]
-    if (fully.length) {
-      const n = Number(fully.at(-1)![1])
-      return { blocks: n, headers: n }
+  // A node cut off from the chain (no peers, every peer banned, or parked on a
+  // stale branch it cannot leave) still finds its tip at the top of its own
+  // headers, so the height comparison alone reads "Synced". Before reporting
+  // Synced, require a peer and a tip that is not hours old. Regtest only moves
+  // when blocks are generated and scalenet idles for long stretches.
+  const staleTipSeconds =
+    network === 'regtest' ? null : network === 'scalenet' ? 24 * 3600 : 3 * 3600
+
+  function formatAge(seconds: number): string {
+    const hours = Math.floor(seconds / 3600)
+    return hours >= 48 ? `${Math.floor(hours / 24)} d` : `${hours} h`
+  }
+
+  async function tipAgeSeconds(hash: unknown): Promise<number | null> {
+    if (typeof hash !== 'string' || !hash) return null
+    try {
+      const res = await rpcCall('getblockheader', [hash, true])
+      const time = Number(JSON.parse(String(res.stdout ?? ''))?.result?.time)
+      if (!Number.isFinite(time) || time <= 0) return null
+      return Math.floor(Date.now() / 1000) - time
+    } catch {
+      return null
     }
-    const stats = [...log.matchAll(/Stats:\s+(\d+)\s+blocks at height (\d+)/g)]
-    if (stats.length) {
-      const m = stats.at(-1)!
-      return { blocks: Number(m[1]), headers: Number(m[2]) }
+  }
+
+  async function syncedUnlessCutOff(
+    blocks: number,
+    peers: number | null,
+    tipHash?: unknown,
+  ) {
+    if (network !== 'regtest' && peers === null) {
+      return {
+        message: i18n('Waiting for current peer status (${netLabel})', {
+          netLabel,
+        }),
+        result: 'loading' as const,
+      }
     }
-    const totals = [...log.matchAll(/Validation complete:.*?total size (\d+)/g)]
-    const headerMs = [...log.matchAll(/header_height=(\d+)/g)]
-    const blockMs = [...log.matchAll(/block_height=(\d+)/g)]
-    const headers = totals.length
-      ? Number(totals.at(-1)![1])
-      : headerMs.length
-        ? Number(headerMs.at(-1)![1])
-        : 0
-    const blocks = blockMs.length ? Number(blockMs.at(-1)![1]) : 0
-    if (headers === 0 && blocks === 0) return null
-    return { headers, blocks }
+    if (network !== 'regtest' && peers === 0) {
+      return {
+        message: i18n(
+          'No peers connected — block ${blocks} may not be the tip (${netLabel})',
+          { blocks: String(blocks), netLabel },
+        ),
+        result: 'loading' as const,
+      }
+    }
+    if (staleTipSeconds !== null) {
+      const age = await tipAgeSeconds(tipHash)
+      if (age === null) {
+        return {
+          message: i18n(
+            'Waiting for a readable validated block tip (${netLabel})',
+            { netLabel },
+          ),
+          result: 'loading' as const,
+        }
+      }
+      if (age !== null && age > staleTipSeconds) {
+        return {
+          message: i18n(
+            'Behind the network — newest block ${blocks} is ${age} old (${netLabel})',
+            { blocks: String(blocks), age: formatAge(age), netLabel },
+          ),
+          result: 'loading' as const,
+        }
+      }
+    }
+    return {
+      message: i18n('Synced — block ${blocks} (${netLabel})', {
+        blocks: String(blocks),
+        netLabel,
+      }),
+      result: 'success' as const,
+    }
+  }
+
+  // A listening socket on the Template Provider port, from /proc/net/tcp
+  // (state 0A); the image has no netstat or ss.
+  async function sv2Listening(): Promise<boolean> {
+    const port = sv2Port.toString(16).toUpperCase().padStart(4, '0')
+    try {
+      const res = await knuthSub.exec([
+        'sh',
+        '-c',
+        `cat /proc/net/tcp /proc/net/tcp6 2>/dev/null | awk '$2 ~ /:${port}$/ && $4 == "0A"' | grep -q .`,
+      ])
+      return res.exitCode === 0
+    } catch {
+      return false
+    }
   }
 
   async function nodeIsUp(): Promise<boolean> {
@@ -171,7 +265,7 @@ export const main = sdk.setupMain(async ({ effects }) => {
         ready: {
           // Same row label as BCHN/BCHD/Flowee. Do not stall the whole health
           // page if RPC is off or still coming up — other checks require this.
-          display: 'RPC',
+          display: i18n('RPC'),
           fn: async () => {
             if (rpcEnabled) {
               try {
@@ -180,7 +274,10 @@ export const main = sdk.setupMain(async ({ effects }) => {
                   const body = JSON.parse(String(res.stdout))
                   if (body?.result) {
                     return {
-                      message: `The Knuth RPC interface is ready (${netLabel})`,
+                      message: i18n(
+                        'The Knuth RPC interface is ready (${netLabel})',
+                        { netLabel },
+                      ),
                       result: 'success' as const,
                     }
                   }
@@ -190,171 +287,83 @@ export const main = sdk.setupMain(async ({ effects }) => {
               }
               if (await nodeIsUp()) {
                 return {
-                  message: 'The Knuth RPC interface is not ready',
+                  message: i18n('The Knuth RPC interface is not ready'),
                   result: 'starting' as const,
                 }
               }
               return {
-                message: 'The Knuth RPC interface is not ready',
+                message: i18n('The Knuth RPC interface is not ready'),
                 result: 'starting' as const,
               }
             }
 
             if (await nodeIsUp()) {
               return {
-                message: `JSON-RPC is off — node is running (${netLabel})`,
+                message: i18n(
+                  'JSON-RPC is off — node is running (${netLabel})',
+                  { netLabel },
+                ),
                 result: 'success' as const,
               }
             }
             return {
-              message: 'Knuth is starting...',
+              message: i18n('Knuth is starting...'),
               result: 'starting' as const,
             }
           },
         },
         requires: [],
       })
-      .addDaemon('rpc-compat', {
-        subcontainer: knuthSub,
-        exec: {
-          command: rpcEnabled
-            ? [
-                'python3',
-                '/usr/local/bin/rpc_compat.py',
-                '--bind',
-                '0.0.0.0',
-                '--port',
-                String(rpcPort),
-                '--backend',
-                `http://127.0.0.1:${internalRpcPort}/`,
-                '--blocks',
-                `${dataDir}/blocks`,
-                '--config',
-                `${rootDir}/kth.cfg`,
-                '--store',
-                `${rootDir}/store.json`,
-              ]
-            : ['sh', '-c', 'exec tail -f /dev/null'],
-        },
-        ready: {
-          display: 'RPC Compat',
-          fn: async () => {
-            if (!rpcEnabled) {
-              return {
-                message: 'JSON-RPC is off — compatibility sidecar idle',
-                result: 'disabled' as const,
-              }
-            }
-            try {
-              const res = await knuthSub.exec([
-                'curl',
-                '-s',
-                '-o',
-                '/dev/null',
-                '-w',
-                '%{http_code}',
-                '--max-time',
-                '3',
-                `http://127.0.0.1:${rpcPort}/`,
-              ])
-              const code = String(res.stdout ?? '').trim()
-              if (code === '401' || code === '200') {
-                return {
-                  message: 'Bitcoin-RPC compatibility sidecar is serving dependents',
-                  result: 'success' as const,
-                }
-              }
-            } catch {
-              /* fall through */
-            }
-            return {
-              message: 'Bitcoin-RPC compatibility sidecar is starting',
-              result: 'starting' as const,
-            }
-          },
-        },
-        requires: ['primary'],
-      })
       .addHealthCheck('sync-progress', {
         ready: {
-          display: 'Blockchain Sync',
+          display: i18n('Blockchain Sync'),
           fn: async () => {
-            const logHeights = parseLogHeights(await debugLogSnippet())
+            const log = await debugLogSnippet()
+            const peers = parsePeerCount(log)
 
             if (rpcEnabled) {
               try {
-                // Sidecar first: kth's own `blocks` often lags `headers` by a
-                // few at the tip (e.g. 318811/318816 → "Syncing 100.00%").
-                let res = await rpcCall('getblockchaininfo', rpcPort)
-                if (res.exitCode !== 0 || !res.stdout) {
-                  res = await rpcCall('getblockchaininfo', internalRpcPort)
-                }
+                // In 1.4, blocks/hash describe the validated chain. Raw block
+                // files and header heights must never advance that result.
+                const res = await rpcCall('getblockchaininfo')
                 if (res.exitCode === 0 && res.stdout) {
                   const info = JSON.parse(String(res.stdout))?.result
                   if (info) {
-                    let blocks = Number(info.blocks ?? 0)
-                    let headers = Number(info.headers ?? 0)
-                    // Prefer the coordinator log when RPC is stuck at genesis.
-                    if (logHeights) {
-                      if (logHeights.blocks > blocks) blocks = logHeights.blocks
-                      if (logHeights.headers > headers)
-                        headers = logHeights.headers
-                    }
+                    const blocks = Number(info.blocks ?? 0)
+                    const headers = Number(info.headers ?? 0)
                     if (headers === 0) {
                       return {
-                        message: `Connecting to ${netLabel} peers and fetching headers...`,
+                        message: i18n(
+                          'Connecting to ${netLabel} peers and fetching headers...',
+                          { netLabel },
+                        ),
                         result: 'loading' as const,
                       }
                     }
-                    const gap = headers - blocks
-                    // kth often sits 1–N blocks behind on the RPC `blocks`
-                    // field while fully caught up. A 0.1% gap at height
-                    // 300k is a handful of blocks, not IBD.
-                    const nearTip =
-                      blocks > 0 && gap >= 0 && gap / headers < 0.001
-                    if (blocks < headers && !nearTip) {
+                    if (blocks < headers) {
                       const pct = ((blocks / headers) * 100).toFixed(2)
                       return {
-                        message: `Syncing blocks... ${pct}% (${netLabel})`,
+                        message: i18n(
+                          'Syncing blocks... ${pct}% (${netLabel})',
+                          { pct, netLabel },
+                        ),
                         result: 'loading' as const,
                       }
                     }
-                    return {
-                      message: `Synced — block ${Math.max(blocks, headers)} (${netLabel})`,
-                      result: 'success' as const,
-                    }
+                    return syncedUnlessCutOff(blocks, peers, info.bestblockhash)
                   }
                 }
               } catch {
-                /* fall through to logs */
+                /* report that verification is unavailable */
               }
             }
 
-            const heights = logHeights
-            if (!heights || (heights.headers === 0 && heights.blocks === 0)) {
-              return {
-                message: `Connecting to ${netLabel} peers and fetching headers...`,
-                result: 'loading' as const,
-              }
-            }
-            const gap = heights.headers - heights.blocks
-            const nearTip =
-              heights.blocks > 0 &&
-              gap >= 0 &&
-              gap / Math.max(heights.headers, 1) < 0.001
-            if (heights.blocks < heights.headers && !nearTip) {
-              const pct = (
-                (heights.blocks / Math.max(heights.headers, 1)) *
-                100
-              ).toFixed(2)
-              return {
-                message: `Syncing blocks... ${pct}% (${netLabel})`,
-                result: 'loading' as const,
-              }
-            }
             return {
-              message: `Synced — block ${Math.max(heights.blocks, heights.headers)} (${netLabel})`,
-              result: 'success' as const,
+              message: i18n(
+                'Unable to verify synchronization — enable JSON-RPC (${netLabel})',
+                { netLabel },
+              ),
+              result: 'loading' as const,
             }
           },
         },
@@ -375,62 +384,98 @@ export const main = sdk.setupMain(async ({ effects }) => {
       })
       .addHealthCheck('peer-connections', {
         ready: {
-          display: 'Peer Connections',
+          display: i18n('Peer Connections'),
           fn: async () => {
             const count = parsePeerCount(await debugLogSnippet())
             if (count === null) {
               return {
-                message:
+                message: i18n(
                   'No peers connected — node may be starting up or isolated',
+                ),
                 result: 'loading' as const,
               }
             }
             if (count === 0) {
               return {
-                message:
+                message: i18n(
                   'No peers connected — node may be starting up or isolated',
+                ),
                 result: 'loading' as const,
               }
             }
             if (count < 3) {
               return {
-                message: `Only ${count} peer(s) connected — network connectivity may be limited`,
+                message: i18n(
+                  'Only ${count} peer(s) connected — network connectivity may be limited',
+                  { count: String(count) },
+                ),
                 result: 'loading' as const,
               }
             }
             return {
-              message: `${count} peers`,
+              message: i18n('${count} peers', { count: String(count) }),
               result: 'success' as const,
             }
           },
         },
         requires: ['primary'],
       })
+      .addHealthCheck('sv2', {
+        ready: {
+          display: i18n('Stratum V2'),
+          fn: async () => {
+            if (!sv2Enabled) {
+              return {
+                result: 'disabled' as const,
+                message: i18n('Stratum V2 Template Provider is off'),
+              }
+            }
+            const port = String(sv2Port)
+            return (await sv2Listening())
+              ? {
+                  result: 'success' as const,
+                  message: i18n('Template Provider listening on port ${port}', {
+                    port,
+                  }),
+                }
+              : {
+                  result: 'starting' as const,
+                  message: i18n(
+                    'Waiting for the Template Provider on port ${port}',
+                    { port },
+                  ),
+                }
+          },
+        },
+        requires: ['primary'],
+      })
       .addHealthCheck('tor', {
         ready: {
-          display: 'Tor',
+          display: i18n('Tor'),
           fn: () => {
             if (!torEnabled) {
               return {
                 result: 'disabled' as const,
-                message: 'Tor is optional and currently off',
+                message: i18n('Tor is optional and currently off'),
               }
             }
             if (!torIp) {
               return {
                 result: 'disabled' as const,
-                message: 'Tor is not installed',
+                message: i18n('Tor is not installed'),
               }
             }
             if (!torRunning) {
               return {
                 result: 'disabled' as const,
-                message: 'Tor is not running',
+                message: i18n('Tor is not running'),
               }
             }
             return {
               result: 'success' as const,
-              message: 'Outbound only. Add an onion address to enable inbound.',
+              message: i18n(
+                'Outbound only. Add an onion address to enable inbound.',
+              ),
             }
           },
         },
@@ -438,20 +483,22 @@ export const main = sdk.setupMain(async ({ effects }) => {
       })
       .addHealthCheck('i2p', {
         ready: {
-          display: 'I2P',
+          display: i18n('I2P'),
           fn: () => ({
             result: 'disabled' as const,
-            message: 'I2P support is not implemented yet.',
+            message: i18n('I2P support is not implemented yet.'),
           }),
         },
         requires: [],
       })
       .addHealthCheck('clearnet', {
         ready: {
-          display: 'Clearnet',
+          display: i18n('Clearnet'),
           fn: () => ({
             result: 'success' as const,
-            message: 'Outbound only. Publish an IP address to enable inbound.',
+            message: i18n(
+              'Outbound only. Publish an IP address to enable inbound.',
+            ),
           }),
         },
         requires: [],
@@ -462,12 +509,12 @@ export const main = sdk.setupMain(async ({ effects }) => {
       // JSON-RPC, verified against the running node).
       .addHealthCheck('utxoz', {
         ready: {
-          display: 'UTXO-Z Storage',
+          display: i18n('UTXO-Z Storage'),
           fn: async () => {
             if (!utxozEnabled)
               return {
                 result: 'disabled' as const,
-                message: 'UTXO-Z capability is disabled in Node Settings',
+                message: i18n('UTXO-Z capability is disabled in Node Settings'),
               }
             try {
               const res = await knuthSub.exec([
@@ -478,16 +525,22 @@ export const main = sdk.setupMain(async ({ effects }) => {
               if (res.exitCode === 0)
                 return {
                   result: 'success' as const,
-                  message: `UTXO-Z database active at ${dataDir}/utxoz`,
+                  message: i18n('UTXO-Z database active at ${dataDir}/utxoz', {
+                    dataDir,
+                  }),
                 }
               return {
                 result: 'loading' as const,
-                message: 'Waiting for the UTXO-Z database to be created...',
+                message: i18n(
+                  'Waiting for the UTXO-Z database to be created...',
+                ),
               }
             } catch {
               return {
                 result: 'loading' as const,
-                message: 'Waiting for the UTXO-Z database to be created...',
+                message: i18n(
+                  'Waiting for the UTXO-Z database to be created...',
+                ),
               }
             }
           },
@@ -496,18 +549,20 @@ export const main = sdk.setupMain(async ({ effects }) => {
       })
       .addHealthCheck('ipc-capi', {
         ready: {
-          display: 'IPC / C-API',
+          display: i18n('IPC / C-API'),
           fn: () =>
             ipcEnabled
               ? {
                   result: 'success' as const,
-                  message:
+                  message: i18n(
                     'C-API capability advertised for dependent services (in-process binding, not a network port)',
+                  ),
                 }
               : {
                   result: 'disabled' as const,
-                  message:
+                  message: i18n(
                     'IPC / C-API capability is disabled in Node Settings',
+                  ),
                 },
         },
         requires: [],

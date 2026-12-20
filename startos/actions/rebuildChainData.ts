@@ -1,7 +1,8 @@
 import { sdk } from '../sdk'
 import { mainMounts } from '../mounts'
 import { networkDbDir, Network } from '../utils'
-import { storeJson } from '../file-models/store.json'
+import { storeJson } from '../fileModels/store.json'
+import { i18n } from '../i18n'
 
 // BCHN offers "Reindex Blockchain" (re-verify from existing blocks) and
 // "Reindex Chainstate" (rebuild the UTXO set without re-downloading). kth v1.3.0
@@ -12,13 +13,15 @@ export const rebuildChainData = sdk.Action.withoutInput(
   'rebuild-chain-data',
 
   async ({ effects: _effects }) => ({
-    name: 'Rebuild Blockchain Database',
-    description:
+    name: i18n('Rebuild Blockchain Database'),
+    description: i18n(
       'Delete the blockchain, UTXO-Z and block-store databases for the active network so the node rebuilds them from scratch. Use this if the database is corrupted. Knuth has no in-place reindex, so this re-downloads the chain.',
-    warning:
-      'This deletes all chain data for the ACTIVE network and triggers a full re-sync, which can take hours. Peer list and RPC credentials are preserved.',
+    ),
+    warning: i18n(
+      'This deletes all chain data for the ACTIVE network and triggers a full re-sync, which can take hours. On test networks the peer list is cleared too. RPC credentials are preserved.',
+    ),
     allowedStatuses: 'only-stopped' as const,
-    group: 'Maintenance',
+    group: i18n('Maintenance'),
     visibility: 'enabled' as const,
   }),
 
@@ -33,16 +36,25 @@ export const rebuildChainData = sdk.Action.withoutInput(
       mainMounts,
       'rebuild-chain-data',
       async (sub) => {
-        // Remove the chain databases but keep the directory and peers.dat,
-        // which lives outside these subpaths.
-        await sub.exec(['sh', '-c', `rm -rf ${dir}/utxoz ${dir}/blocks ${dir}/*.ldb ${dir}/header_index ${dir}/mempool.dat || true`])
+        // Remove the whole network directory. kth's --init_run only creates a
+        // fresh database when the directory is absent, and its header index
+        // lives in internal_db/ inside it, so a partial delete either keeps the
+        // old header chain or leaves a directory kth cannot open. Mainnet's
+        // hosts file lives outside it; a test network's lives inside.
+        const result = await sub.exec(['rm', '-rf', dir], { timeout: null })
+        if (result.exitCode !== 0) {
+          throw new Error(String(result.stderr || result.stdout || 'rm failed'))
+        }
       },
     )
 
     return {
       version: '1' as const,
-      title: 'Blockchain Database Deleted',
-      message: `Chain data for ${network} removed from ${dir}. Start the node to rebuild it — this performs a full re-sync.`,
+      title: i18n('Blockchain Database Deleted'),
+      message: i18n(
+        'Chain data for ${network} removed from ${dir}. Start the node to rebuild it — this performs a full re-sync.',
+        { network, dir },
+      ),
       result: null,
     }
   },

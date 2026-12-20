@@ -1,6 +1,7 @@
-import { knuthConf, fullConfigSpec } from '../../file-models/knuth.conf'
-import { storeJson } from '../../file-models/store.json'
+import { knuthConf, fullConfigSpec } from '../../fileModels/knuth.conf'
+import { storeJson } from '../../fileModels/store.json'
 import { sdk } from '../../sdk'
+import { i18n } from '../../i18n'
 
 // Hidden cross-package action (Fulcrum / Explorer / pools). Mirrors BCHN
 // autoconfig: apply only the fields a dependent asks for, leave the rest alone.
@@ -8,9 +9,10 @@ export const autoconfig = sdk.Action.withInput(
   'autoconfig',
 
   async ({ effects: _effects }) => ({
-    name: 'Auto-Configure',
-    description:
+    name: i18n('Auto-Configure'),
+    description: i18n(
       'Automatically configure Knuth for the needs of another service',
+    ),
     warning: null,
     allowedStatuses: 'any' as const,
     group: null,
@@ -39,11 +41,13 @@ export const autoconfig = sdk.Action.withInput(
       inboundConnections: conf?.['net.inbound_connections'] ?? 32,
       blockLatencySeconds: conf?.['node.block_latency_seconds'] ?? 60,
       databaseMode: dbMode,
-      dbMaxSize: dbMode === 'pruned' ? Math.round((rawMaxSize as number) / 1e9) : null,
+      dbMaxSize:
+        dbMode === 'pruned' ? Math.round((rawMaxSize as number) / 1e9) : null,
       rpcEnabled: store?.rpcEnabled ?? false,
       ipcEnabled: store?.ipcEnabled ?? true,
       utxozEnabled: store?.utxozEnabled ?? true,
       torEnabled: store?.torEnabled ?? false,
+      sv2Enabled: store?.sv2Enabled ?? false,
     }
   },
 
@@ -88,13 +92,17 @@ export const autoconfig = sdk.Action.withInput(
     if (input.utxozEnabled !== undefined)
       storePatch.utxozEnabled = input.utxozEnabled
     if (input.torEnabled !== undefined) storePatch.torEnabled = input.torEnabled
+    if (input.sv2Enabled !== undefined) storePatch.sv2Enabled = input.sv2Enabled
 
     if (Object.keys(storePatch).length > 0) {
       await storeJson.merge(effects, storePatch as never)
     }
 
     // store.json is read .once() in main — restart so rpc/tor toggles apply.
-    if (Object.keys(storePatch).length > 0 || confPatch['rpc.enabled'] !== undefined) {
+    if (
+      Object.keys(storePatch).length > 0 ||
+      confPatch['rpc.enabled'] !== undefined
+    ) {
       await effects.restart()
     }
   },

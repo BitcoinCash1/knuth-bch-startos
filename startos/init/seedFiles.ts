@@ -1,25 +1,19 @@
 import { sdk } from '../sdk'
-import { knuthConf } from '../file-models/knuth.conf'
-import { storeJson } from '../file-models/store.json'
+import { knuthConf } from '../fileModels/knuth.conf'
+import { storeJson } from '../fileModels/store.json'
 import {
+  generateRpcPassword,
   networkPorts,
   networkDbDir,
   networkHostsFile,
   Network,
 } from '../utils'
 
-const randomHex = (bytes: number) =>
-  Array.from({ length: bytes }, () =>
-    Math.floor(Math.random() * 256)
-      .toString(16)
-      .padStart(2, '0'),
-  ).join('')
-
 // BCHN/Flowee pattern: seed once on install; keep credentials stable forever.
 export const seedFiles = sdk.setupOnInit(async (effects, kind) => {
   if (kind !== 'install') return
 
-  const rpcPassword = randomHex(16)
+  const rpcPassword = generateRpcPassword()
 
   await storeJson.merge(effects, {
     network: 'mainnet',
@@ -35,14 +29,14 @@ export const seedFiles = sdk.setupOnInit(async (effects, kind) => {
   // net.hosts_file under /data — kth defaults peers.dat to process CWD (/).
   // db.directory — BCHN-style: mainnet /data/blockchain, testnets /data/<net>.
   const network: Network = 'mainnet'
-  const { peer: peerPort } = networkPorts[network]
+  const { peer: peerPort, rpc: rpcPort } = networkPorts[network]
   await knuthConf.merge(effects, {
     'net.inbound_port': peerPort,
     'net.hosts_file': networkHostsFile(network),
     'db.directory': networkDbDir(network),
     'db.db_mode': 'full',
-    'rpc.bind': '127.0.0.1',
-    'rpc.port': 19332,
+    'rpc.bind': '::',
+    'rpc.port': rpcPort,
     'rpc.user': 'knuth',
     'rpc.password': rpcPassword,
     'rpc.enabled': false,

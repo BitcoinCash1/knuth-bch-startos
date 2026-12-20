@@ -10,10 +10,9 @@
 > JSON-RPC (v1.3.0+), Tor dependency, and test-network data isolation under
 > `/data/<network>/`.
 >
-> **Versioning:** the number before `:` is **kth upstream** (today `1.3.0`). The
-> number after `:` is the StartOS package revision, starting at `:0`
-> (`1.3.0:0`, `1.3.0:1`, …). Packaging-only fixes bump `:N` only — never invent
-> a fake kth version.
+> **Versioning:** the number before `:` is the upstream release; the number
+> after it is the StartOS package revision. The package manifest is the source
+> of truth for the installed version.
 
 ---
 
@@ -42,9 +41,24 @@
 | Field | Value |
 |---|---|
 | **Image ID** | `knuth` |
-| **Build** | `Dockerfile` copies `kth` + GCC 15 runtime from upstream `ghcr.io/k-nuth/kth` (or a local RPC-enabled build until upstream ships `rpc=True`) |
-| **Architectures** | `x86_64`, `aarch64`, `riscv64` (kth is compiled on amd64; other arches use StartOS qemu via `emulateMissingAs`) |
+| **Build** | `Dockerfile` builds the pinned Knuth release with JSON-RPC and the Stratum V2 Template Provider, and copies its matching GCC runtime |
+| **Architectures** | Native `x86_64`; `aarch64` and `riscv64` use StartOS emulation of that image (`emulateMissing`). They are not native ARM or RISC-V builds. |
 | **Command** | `kth -c /data/kth.cfg --init_run --network <name>` |
+
+The node build follows the upstream recipe in
+[k-nuth/docker-images](https://github.com/k-nuth/docker-images) `kth/Dockerfile`, commit
+`8a75ca809d2cb8b25d13c8f58a8b8ea0fc8a5b56`, with its pinned GCC 16.2 toolchain and
+`rpc=jsonrpc` / `tests=False` Conan options (kth 1.6.0 and later need both). Two
+differences: the build stage upgrades Conan to the newest 2.x release, as kth's own CI
+does (the pinned toolchain ships Conan 2.24.0, and kth 1.5.0 pulls `openssl/4.1.0`,
+whose recipe requires Conan 2.25 or later), and it adds `sv2=True`, which compiles in
+the Stratum V2 Template Provider. The official `ghcr.io/k-nuth/kth` image is built
+without `sv2`, which is why the package keeps the source build. Neither build has
+`hybrid_signatures`, so kth refuses to start with a `fork.peano_activation_time` date.
+The package adds runtime utilities; it does not patch the Knuth node or put anything
+between it and its RPC clients. `KTH_BUILD_JOBS` in the environment caps the compile
+jobs of a local build; unset, the build uses every CPU.
+The SDK is pinned to `@start9labs/start-sdk` 4.1.0.
 
 ---
 
@@ -53,6 +67,7 @@
 | Volume Name | Mount Point | Purpose |
 |---|---|---|
 | `main` | `/data` | Config, store, and all chain data |
+| `public` | — | `rpc/rpc.json`, for dependents to mount read-only |
 
 **StartOS-managed files:**
 
@@ -60,6 +75,17 @@
 |---|---|---|
 | `kth.cfg` | `knuth.conf` file model | Node INI config (v1.3.0 key names: `net.*`, `db.*`, `chain.*`, `node.*`, `rpc.*`) |
 | `store.json` | `store.json` file model | network, rpcEnabled, credentials, IPC/UTXOZ/Tor flags |
+| `rpc/rpc.json` (on `public`) | `rpc.json` file model | `network`, `fullySynced`, `rpcUser`, `rpcPassword`, copied from `store.json` |
+
+**`rpc/rpc.json`** is kept current by an init handler that watches `store.json`, so a
+network switch or a credential change reaches it at once. Dependents (Fulcrum BCH, BCH
+Explorer, the mining pools) mount `public` read-only to learn the chain and the RPC
+login, without access to `main`; its schema is the one Bitcoin Cash Node publishes.
+`store.json` is unchanged, so dependents that still read it keep working.
+
+`kth.cfg` and `store.json` are modelled loosely: a key set by hand that the model does
+not name survives the package's next write. kth itself ignores unknown keys, so a
+misspelled key falls back to kth's default without an error.
 
 **Chain layout (same schema as BCHN/BCHD/Flowee):**
 
@@ -75,8 +101,17 @@
 
 1. Seed `store.json` + `kth.cfg` (mainnet, RPC off, IPC/UTXOZ on, generated RPC creds).
 2. Launch `kth -c /data/kth.cfg --init_run --network mainnet`.
-3. Health: chaindir liveness when RPC is off; RPC + sync checks when RPC is on.
+3. Health: process liveness when RPC is off; native RPC + sync checks when RPC is on.
 4. Enable JSON-RPC in Node Settings for mining pools / Fulcrum / Explorer backends.
+
+**Upgrading from 1.4.x or older requires fresh chain data.** The UTXO-Z
+database format changed in 1.4.0, and 1.5.0 moved kth to LMDB 1.0, which cannot
+open an older database (kth exits with "Error opening LMDB environment: -30793").
+Stop Knuth and run **Rebuild Blockchain Database** for the active network before
+starting the new version, then allow a full download and validation. The action
+preserves `kth.cfg`, network settings, and RPC credentials. Repeat the rebuild
+before using any other network that still has an older database. A fresh
+installation starts with an empty database and does not need this action.
 
 ---
 
@@ -94,8 +129,17 @@
 
 | Group | Settings |
 |---|---|
-| **Network** | mainnet / testnet3 / testnet4 / scalenet / chipnet / regtest — rewrites peer port, RPC port, `db.directory`, `net.hosts_file` |
-| **Node Settings** | db mode (`full` / `blocks` / `pruned`), max size (pruned), connections, latency, verbose log, **JSON-RPC toggle**, IPC, UTXOZ, Tor |
+| **Network** | mainnet / testnet3 / testnet4 / scalenet / chipnet / regtest — rewrites peer port, RPC port, `db.directory`, `net.hosts_file` (the peer port, `db.directory` and `net.hosts_file` are also reasserted on every start, because kth tells chipnet from testnet4 only by peer port 48333) |
+| **Node Settings** | db mode (`full` / `blocks` / `pruned`), max size (pruned), connections, latency, verbose log, **JSON-RPC toggle**, **Stratum V2 Template Provider toggle**, IPC, UTXOZ, Tor |
+
+The Stratum V2 toggle (`sv2Enabled` in `store.json`, off by default) makes `main` write
+`sv2.enabled=true`, `sv2.bind=0.0.0.0` and `sv2.port=3335` to `kth.cfg` on every start,
+or `sv2.enabled=false` when it is off.
+
+Interfaces are refreshed when the selected network, RPC toggle, or RPC username
+changes. New RPC passwords use the operating system's cryptographic random
+source. Existing credentials remain stable until the credential action rotates them.
+Malformed or non-finite numeric config values use their declared defaults.
 
 ---
 
@@ -105,6 +149,7 @@
 |---|---|---|---|
 | Peer | 8333 | P2P | Always |
 | JSON-RPC | 8332 | API | When `rpcEnabled` |
+| Stratum V2 Template Provider (`sv2`) | 3335 (every network) | Template Distribution Protocol, unencrypted | When `sv2Enabled` |
 
 Per-network peer/RPC ports match the shared BitcoinCash1 table (see Quick Reference).
 
@@ -127,7 +172,8 @@ Per-network peer/RPC ports match the shared BitcoinCash1 table (see Quick Refere
 
 ## 8. Backups and Restore
 
-**Backed up:** `kth.cfg`, `store.json` (credentials, flags).
+**Backed up:** `kth.cfg`, `store.json` (credentials, flags). The `public` volume is not
+backed up: it is rewritten from `store.json` on every init, restore included.
 
 **Excluded:** chain dirs (`/blockchain`, testnet subdirs), `peers.dat`, logs.
 
@@ -138,12 +184,16 @@ Per-network peer/RPC ports match the shared BitcoinCash1 table (see Quick Refere
 | Check | When | Method |
 |---|---|---|
 | **RPC** (daemon ready) | Always | `getblockchaininfo` when JSON-RPC is on; otherwise the `kth` process |
-| **Blockchain Sync** | Always | Sidecar `getblockchaininfo` (lifts stale kth `blocks` to the blk*.dat tip). A &lt;0.1% header gap at the tip is **Synced**, not `Syncing 100%`. |
-| **Peer Connections** | Always | Knuth `Peers: n/m` status log (no `getpeerinfo` in v1.3.0) |
+| **Blockchain Sync** | Always | Native `getblockchaininfo` validated height/hash; any gap behind headers stays loading. On public networks, a current positive peer count and readable recent tip are also required. A tip older than 3 hours (24 hours on scalenet) stays loading. Regtest has no peer or tip-age requirement. With RPC off or unreadable, sync is unverifiable and stays loading. |
+| **Peer Connections** | Always | Knuth `Peers: n/m` status log, accepted only when its timestamp is less than 2 minutes old; missing or stale status stays loading. |
 | **Tor** | Always | Optional — listed as a dependency; health is disabled until Tor routing is turned on |
 | **I2P** | Always | Disabled (same as BCHN/Flowee until implemented) |
 | **Clearnet** | Always | Outbound unless a public address is published |
+| **Stratum V2** | Always | Disabled while the toggle is off; otherwise success once a socket listens on 3335 (`/proc/net/tcp`) |
 | **UTXO-Z Storage** / **IPC / C-API** | Always | Knuth-specific capability rows |
+
+The stored `fullySynced` flag records a successful check and is not proof of
+current connectivity or synchronization.
 
 ---
 
@@ -151,7 +201,7 @@ Per-network peer/RPC ports match the shared BitcoinCash1 table (see Quick Refere
 
 | Package | Optional | Purpose |
 |---|---|---|
-| `tor` | yes (optional) | Always listed on the Dependencies tab (`kind: exists` when Tor Routing is off, `kind: running` when on). Not required to be running unless **Node Settings → Tor Routing** is enabled. |
+| `tor` | yes (optional) | Declared in the package manifest and activated as a running dependency when **Node Settings → Tor Routing** is enabled. The toggle advertises the integration; it does not configure an outbound SOCKS proxy in Knuth. |
 
 ---
 
@@ -163,7 +213,7 @@ Per-network peer/RPC ports match the shared BitcoinCash1 table (see Quick Refere
 | `--network` | from store | v1.3.0 network select |
 | `db.db_mode` | `full` | indexed; required for Fulcrum/Explorer |
 | `rpc.enabled` | false | opt-in; credentials pre-generated |
-| `rpc.bind` | `0.0.0.0` | reachable from other containers |
+| `rpc.bind` | `0.0.0.0` | kth serves the per-network RPC port to dependent containers itself |
 | `net.hosts_file` | under `/data` | kth defaults to CWD `/` |
 | IPC / UTXOZ | true | capability flags for dependents |
 
@@ -171,17 +221,20 @@ Per-network peer/RPC ports match the shared BitcoinCash1 table (see Quick Refere
 
 ## 12. Limitations and Differences
 
-1. **Official `ghcr.io/k-nuth/kth` may lack RPC** until upstream builds with `rpc=True` (see `k-nuth/docker-images` PR #7). This package can use a local RPC-enabled image interim.
-2. **No `initialblockdownload` / `verificationprogress`** — sync health uses Knuth's coordinator log (RPC `getblockchaininfo.blocks` is often 0 at the tip).
-3. **gRPC not exposed** in this package.
-4. Tor proxy passthrough to `kth` is opt-in; verify after enabling.
-5. **RPC compatibility sidecar** — kth 1.3.0 `fetch_block()` is a stub after the LMDB→`blk*.dat` move (`object does not exist` for every hash). The package runs `scripts/rpc_compat.py` on the public RPC port and leaves kth on `127.0.0.1:19332`. Ready probes kth on that internal port so the sidecar can start. The sidecar also implements `getnetworkinfo`, classic `getblocktemplate` (from `getblocktemplatelight`), `submitblock`→`submitblocklight`, and cashaddr `validateaddress`. JSON-RPC bodies end with a trailing LF so ckpool/EloPool (`read_socket_line`) does not hang 20s after `HTTP/1.1 200 OK`.
+1. **Built from source.** The `Dockerfile` builds the pinned release using the merged upstream recipe plus the `sv2` option. Release checks try the official image first for their version and JSON-RPC check and build the package image when it is unavailable.
+2. **The Stratum V2 Template Provider is upstream's plaintext one.** Knuth 1.10.0 has no Noise encryption, Mining Protocol server or Job Declaration client; those are open upstream pull requests. The package enables only `sv2.enabled`, `sv2.bind` and `sv2.port`.
+3. **Synchronization requires JSON-RPC.** Native validated height/hash, fresh peer status, and tip time determine health. Raw block files and old log heights do not establish validation progress.
+4. **gRPC not exposed** in this package.
+5. The Tor toggle declares the optional dependency but does not configure outbound SOCKS routing; outbound peers use clearnet.
+6. **JSON-RPC is kth's own.** Dependents talk to kth directly on the per-network RPC port; the package adds no proxy or adapters. A method the pinned release does not implement returns kth's own error.
+7. **Database compatibility.** Knuth 1.4.0 and later cannot reuse a 1.3.x UTXO-Z database, and 1.5.0 and later cannot reuse a 1.4.x database (LMDB 1.0). Rebuild before starting them; automatic version builds do not make future database formats compatible.
 
 ---
 
 ## 13. What Is Unchanged from Upstream
 
 - Consensus / P2P protocol from `k-nuth/kth`
+- Transaction relay and size policy from the pinned upstream release; this package adds no size cap or consensus rule
 - Config key names and `db_mode` values from v1.3.0
 - IPC/C-API and UTXOZ behavior
 
@@ -190,6 +243,33 @@ Per-network peer/RPC ports match the shared BitcoinCash1 table (see Quick Refere
 ## 14. Contributing
 
 See [CONTRIBUTING.md](CONTRIBUTING.md)
+
+`check-upstream.yml` checks the latest stable `k-nuth/kth` release daily on
+`master`. Before editing pins, `scripts/auto-bump.sh` checks the requested binary
+version and starts an isolated regtest JSON-RPC smoke test. It tries the official
+image first and builds from the package's upstream recipe if the image cannot be
+pulled. A failed check leaves the existing pins intact. Older releases never
+downgrade the package.
+
+After validation, the updater sets `ARG KNUTH_VERSION` and
+`startos/versions/current.ts` to the new upstream release at revision `:0`, resets
+`ALLOW_DOWNGRADE` to `false`, commits to `master`, and pushes with the
+repository's `AUTO_BUMP_DEPLOY_KEY` deploy key (the ruleset blocks other direct
+pushes); that push starts Tag and Release. A later daily run dispatches Tag and
+Release again if the package release is still missing. Tag and Release
+checks the binary/RPC again, builds the signed packages with the newest
+`start-cli` (installed by `Start9Labs/start-technologies`' build environment), and
+publishes the GitHub release without moving an existing tag to another commit. A
+push or dispatch whose version already has a release ends without building, so
+docs and CI changes on `master` do not fail it, and a dispatch that arrives during
+a build waits instead of cancelling it. Package-only revisions remain a maintainer
+decision. The schedule uses the workflow on `master`; PR changes do not activate
+it before merge.
+
+For a sideload artifact from a branch, run **Actions → Build → Run workflow** and
+select the branch and target (`x86`, `arm`, `riscv`, or `all`). The manual job also
+runs for draft PR branches and uploads `.s9pk` files with `SHA256SUMS`; it does not
+publish a release. A successful package build is not live sync or mining proof.
 
 ---
 
@@ -209,6 +289,11 @@ networks:
   regtest:  { peer: 18444, rpc: 18443, db: /data/regtest }
 config_keys_v1_3_0: [net.*, db.*, chain.*, node.*, rpc.*, log.*]
 db_mode: [full, blocks, pruned]   # not full_indexed/normal
-rpc_available: true               # when image built with rpc=True and toggle on
+rpc_available: true               # built with rpc=jsonrpc; toggle must be on
+sv2_template_provider: { port: 3335, default: off, encryption: none }  # built with sv2=True
+volumes:
+  main: /data
+  public: rpc/rpc.json for dependents; not backed up
+public_rpc_json: { network, fullySynced, rpcUser, rpcPassword }
 schema_reference: bitcoin-cash-node-startos
 ```

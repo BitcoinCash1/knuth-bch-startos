@@ -1,7 +1,7 @@
 import { FileHelper, z } from '@start9labs/start-sdk'
 import { sdk } from '../sdk'
 
-export const shape = z.object({
+export const shape = z.looseObject({
   // Enum order matches BCHN store / Network action dropdown.
   network: z
     .enum(['mainnet', 'testnet3', 'testnet4', 'scalenet', 'chipnet', 'regtest'])
@@ -11,6 +11,7 @@ export const shape = z.object({
   ipcEnabled: z.boolean().catch(true),
   utxozEnabled: z.boolean().catch(true),
   torEnabled: z.boolean().catch(false),
+  sv2Enabled: z.boolean().catch(false),
   rpcEnabled: z.boolean().catch(false),
   rpcUser: z.string().catch(''),
   rpcPassword: z.string().catch(''),
