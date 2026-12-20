@@ -35,7 +35,7 @@ export const seedFiles = sdk.setupOnInit(async (effects, kind) => {
     'net.hosts_file': networkHostsFile(network),
     'db.directory': networkDbDir(network),
     'db.db_mode': 'full',
-    'rpc.bind': '0.0.0.0',
+    'rpc.bind': '::',
     'rpc.port': rpcPort,
     'rpc.user': 'knuth',
     'rpc.password': rpcPassword,
