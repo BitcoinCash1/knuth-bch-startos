@@ -69,7 +69,7 @@ export const main = sdk.setupMain(async ({ effects }) => {
   // interface so dependents can reach it from their own containers.
   if (rpcEnabled) {
     await knuthConf.merge(effects, {
-      'rpc.bind': '0.0.0.0',
+      'rpc.bind': '::',
       'rpc.port': rpcPort,
       'rpc.enabled': true,
     })
@@ -80,7 +80,7 @@ export const main = sdk.setupMain(async ({ effects }) => {
   await knuthConf.merge(
     effects,
     sv2Enabled
-      ? { 'sv2.enabled': true, 'sv2.bind': '0.0.0.0', 'sv2.port': sv2Port }
+      ? { 'sv2.enabled': true, 'sv2.bind': '::', 'sv2.port': sv2Port }
       : { 'sv2.enabled': false },
   )
 

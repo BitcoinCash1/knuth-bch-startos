@@ -66,7 +66,7 @@ export const shape = z.looseObject({
   'net.services': iniNumber.optional(),
   'net.invalid_services': iniNumber.optional(),
   'net.identifier': iniNumber.optional(),
-  'net.use_ipv6': z.boolean().catch(false),
+  'net.use_ipv6': z.boolean().catch(true),
   // Advertised public address. Endpoint-valued — omit rather than write blank.
   'net.self': z.string().optional(),
   // List-valued options. kth accepts these repeated; FileHelper.ini round-trips
@@ -132,7 +132,7 @@ export const shape = z.looseObject({
   // [rpc] — added in kth v1.3.0. The server is also gated at compile time behind
   // the `rpc` conan option; rpc.enabled only works on a binary built with it.
   'rpc.enabled': z.boolean().catch(false),
-  'rpc.bind': z.string().catch('0.0.0.0'),
+  'rpc.bind': z.string().catch('::'),
   'rpc.port': iniNumber.catch(8332),
   'rpc.user': z.string().catch(''),
   'rpc.password': z.string().catch(''),

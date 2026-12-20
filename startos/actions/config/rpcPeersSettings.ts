@@ -148,7 +148,7 @@ export const rpcPeersSettings = sdk.Action.withInput(
       connectBatchSize: conf?.['net.connect_batch_size'] ?? 5,
       connectTimeoutSeconds: conf?.['net.connect_timeout_seconds'] ?? 5,
       channelInactivityMinutes: conf?.['net.channel_inactivity_minutes'] ?? 10,
-      useIpv6: conf?.['net.use_ipv6'] ?? false,
+      useIpv6: conf?.['net.use_ipv6'] ?? true,
       gbtCacheSize: conf?.['rpc.gbt_cache_size'] ?? 10,
       gbtStoreTime: conf?.['rpc.gbt_store_time'] ?? 3600,
     }
