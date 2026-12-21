@@ -1,6 +1,6 @@
 import { sdk } from './sdk'
 import { storeJson } from './fileModels/store.json'
-import { torDescription } from './manifest/i18n'
+import { i2pdDescription, torDescription } from './manifest/i18n'
 
 const tor = sdk.Dependency.optional('tor', {
   description: torDescription,
@@ -15,4 +15,19 @@ const tor = sdk.Dependency.optional('tor', {
     (await storeJson.read((store) => store.torEnabled).const(effects)) ?? false,
 })
 
-export const dependencies = sdk.Dependencies.of().addDependency(tor)
+const i2pd = sdk.Dependency.optional('i2pd', {
+  description: i2pdDescription,
+  metadata: {
+    title: 'I2Pd',
+    icon: 'https://raw.githubusercontent.com/Start9Labs/i2pd-startos/0b73d6488540a934e4eb75b78d14486f5a8b43f2/icon.svg',
+  },
+  versionRange: '>=3.0.0:4',
+  kind: 'running',
+  healthChecks: [],
+  enabled: async ({ effects }) =>
+    (await storeJson.read((store) => store.i2pEnabled).const(effects)) ?? false,
+})
+
+export const dependencies = sdk.Dependencies.of()
+  .addDependency(tor)
+  .addDependency(i2pd)

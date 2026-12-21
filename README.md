@@ -7,8 +7,8 @@
 >
 > Knuth is a high-performance Bitcoin Cash full node written in C++. This StartOS
 > package mirrors the BCHN / BCHD / Flowee schema: per-network ports, optional
-> JSON-RPC (v1.3.0+), Tor dependency, and test-network data isolation under
-> `/data/<network>/`.
+> JSON-RPC (v1.3.0+), Tor and I2P dependencies, and test-network data isolation
+> under `/data/<network>/`.
 >
 > **Versioning:** the number before `:` is the upstream release; the number
 > after it is the StartOS package revision. The package manifest is the source
@@ -41,7 +41,7 @@
 | Field | Value |
 |---|---|
 | **Image ID** | `knuth` |
-| **Build** | `Dockerfile` builds the pinned Knuth fork commit with JSON-RPC, Stratum V2 (Template Provider, Noise, Mining and Job Declaration) and SOCKS5, and copies its matching GCC runtime |
+| **Build** | `Dockerfile` builds the pinned Knuth integration branch with JSON-RPC, Stratum V2 (Template Provider, Noise, Mining, Job Declaration, failover and route-latency selection), SOCKS5 (Tor), I2P SAM, compact block filters (Neutrino), wallet/Electrum support and ZeroMQ, and copies its matching GCC runtime |
 | **Architectures** | Native `x86_64`; `aarch64` and `riscv64` use StartOS emulation of that image (`emulateMissing`). They are not native ARM or RISC-V builds. |
 | **Command** | `kth -c /data/kth.cfg --init_run --network <name>` |
 
@@ -49,16 +49,20 @@ The node build follows the upstream recipe in
 [k-nuth/docker-images](https://github.com/k-nuth/docker-images) `kth/Dockerfile`, commit
 `8a75ca809d2cb8b25d13c8f58a8b8ea0fc8a5b56`, with its pinned GCC 16.2 toolchain and
 `rpc=jsonrpc` / `tests=False` Conan options (kth 1.6.0 and later need both), and builds
-the pinned fork commit `ef0246d3c41c0a79fcbf424599d52d17d0139304` of
-`CyberAshven/kth`. That commit includes k-nuth/kth#879 (BCH large-template push and the
-TemplateLimits cap) plus current upstream master, and is built with `sv2=True` and
-`socks5=True`. The build stage upgrades Conan to the newest 2.x release, as kth's own
-CI does (the pinned toolchain ships Conan 2.24.0, and kth 1.5.0 pulls `openssl/4.1.0`,
-whose recipe requires Conan 2.25 or later). The build has no `hybrid_signatures`, so
-kth refuses to start with a `fork.peano_activation_time` date. The package adds runtime
-utilities; it does not patch the Knuth node or put anything between it and its RPC
-clients. `KTH_BUILD_JOBS` in the environment caps the compile jobs of a local build;
-unset, the build uses every CPU.
+the pinned integration commit `e33b62fefcab824c2027cccd61f13a250146cec8` of
+`CyberAshven/kth` (`start9/knuth-integration`). That commit carries current upstream
+master plus merged k-nuth/kth pull requests: BCH large-template push and the
+TemplateLimits cap (#879), Stratum V2 pool failover and route-latency (#1005), I2P SAM
+(#808/#1129), the wallet stack (#1087–#1091), ZeroMQ notifications (#1182),
+coinbase-only-first templates (#1184), and the RPC, chain and wallet fixes merged into
+the branch. It is built with `sv2=True`, `socks5=True`, `i2p=True`, `neutrino=True`,
+`wallet=True` and `zmq=True` (`wallet` requires `neutrino`). The build stage upgrades
+Conan to the newest 2.x release, as kth's own CI does (the pinned toolchain ships Conan
+2.24.0, and kth 1.5.0 pulls `openssl/4.1.0`, whose recipe requires Conan 2.25 or later).
+The build has no `hybrid_signatures`, so kth refuses to start with a
+`fork.peano_activation_time` date. The package adds runtime utilities; it does not
+patch the Knuth node or put anything between it and its RPC clients. `KTH_BUILD_JOBS` in
+the environment caps the compile jobs of a local build; unset, the build uses every CPU.
 The SDK is pinned to `@start9labs/start-sdk` 5.0.1.
 
 ---
@@ -75,7 +79,7 @@ The SDK is pinned to `@start9labs/start-sdk` 5.0.1.
 | Path | Managed By | Purpose |
 |---|---|---|
 | `kth.cfg` | `knuth.conf` file model | Node INI config (v1.3.0 key names: `net.*`, `db.*`, `chain.*`, `node.*`, `rpc.*`) |
-| `store.json` | `store.json` file model | network, rpcEnabled, credentials, IPC/UTXOZ/Tor flags |
+| `store.json` | `store.json` file model | network, rpcEnabled, credentials, IPC/UTXOZ/Tor/I2P/ZeroMQ flags |
 | `rpc/rpc.json` (on `public`) | `rpc.json` file model | `network`, `fullySynced`, `rpcUser`, `rpcPassword`, copied from `store.json` |
 
 **`rpc/rpc.json`** is kept current by an init handler that watches `store.json`, so a
@@ -122,7 +126,7 @@ installation starts with an empty database and does not need this action.
 |---|---|---|
 | **Clearnet** | Enabled | StartOS interfaces |
 | **Tor** | Off | Node Settings + Tor package |
-| **I2P** | Not implemented | — |
+| **I2P** | Off | Node Settings + I2Pd package |
 
 ---
 
@@ -131,7 +135,7 @@ installation starts with an empty database and does not need this action.
 | Group | Settings |
 |---|---|
 | **Network** | mainnet / testnet3 / testnet4 / scalenet / chipnet / regtest — rewrites peer port, RPC port, `db.directory`, `net.hosts_file` (the peer port, `db.directory` and `net.hosts_file` are also reasserted on every start, because kth tells chipnet from testnet4 only by peer port 48333) |
-| **Node Settings** | db mode (`full` / `blocks` / `pruned`), max size (pruned), connections, latency, verbose log, **JSON-RPC toggle**, **Stratum V2 Template Provider toggle**, IPC, UTXOZ, Tor |
+| **Node Settings** | db mode (`full` / `blocks` / `pruned`), max size (pruned), connections, latency, verbose log, **JSON-RPC toggle**, **Stratum V2 Template Provider toggle**, **ZeroMQ Notifications toggle**, IPC, UTXOZ, Tor, I2P |
 
 The Stratum V2 toggle (`sv2Enabled` in `store.json`, off by default) makes `main` write
 `sv2.enabled=true`, `sv2.bind=::` and `sv2.port=3335` to `kth.cfg` on every start,
@@ -141,6 +145,22 @@ Tor Routing (`torEnabled` in `store.json`) writes `net.proxy=<OS IP>:<Tor SOCKS 
 and `net.proxy_randomize=true` to `kth.cfg` on every start, and removes `net.proxy`
 when the toggle is off. The proxy host is numeric (kth requires `IP:port`) and the
 port comes from the Tor service bridge address.
+
+I2P Routing (`i2pEnabled` in `store.json`) writes `net.i2psam=<OS IP>:<I2Pd SAM port>`
+to `kth.cfg` on every start, and removes `net.i2psam` when the toggle is off. The
+numeric host is the OS IP and the port comes from the I2Pd package's SAM bridge
+(`sam-multi`, port 7656). `net.i2p_accept_incoming` defaults to true in kth, so the
+node creates a destination and logs its `.b32.i2p` address on first connection.
+
+ZeroMQ Notifications (`zmqEnabled` in `store.json`, off by default) writes
+`zmq.pubhashblock`/`zmq.pubrawblock` for bridge port 28336 and
+`zmq.pubhashtx`/`zmq.pubrawtx` for bridge port 28337, and removes those keys when the
+toggle is off. The ports are exported bridge-only, never on the LAN.
+
+The wallet support compiled into the node can be enabled by hand in `kth.cfg` with
+`node.wallet_electrum = 127.0.0.1:<port>` (loopback only; refused on a pruned node).
+It is not exposed by a package interface because kth refuses non-loopback listen
+addresses.
 
 Interfaces are refreshed when the selected network, RPC toggle, or RPC username
 changes. New RPC passwords use the operating system's cryptographic random
@@ -158,6 +178,9 @@ Malformed or non-finite numeric config values use their declared defaults.
 | Stratum V2 Template Provider (`sv2`) | 3335 (every network) | Template Distribution Protocol, unencrypted | When `sv2Enabled` |
 
 Per-network peer/RPC ports match the shared BitcoinCash1 table (see Quick Reference).
+When ZeroMQ Notifications is on, the node also listens on 28336 (block topics) and
+28337 (transaction topics). Those ports are bridge-only, with no StartOS interface,
+matching BCHN's ZMQ exposure.
 
 ---
 
@@ -193,9 +216,10 @@ backed up: it is rewritten from `store.json` on every init, restore included.
 | **Blockchain Sync** | Always | Native `getblockchaininfo` validated height/hash; any gap behind headers stays loading. On public networks, a current positive peer count and readable recent tip are also required. A tip older than 3 hours (24 hours on scalenet) stays loading. Regtest has no peer or tip-age requirement. With RPC off or unreadable, sync is unverifiable and stays loading. |
 | **Peer Connections** | Always | Knuth `Peers: n/m` status log, accepted only when its timestamp is less than 2 minutes old; missing or stale status stays loading. |
 | **Tor** | Always | Optional — when Tor Routing is on, reports whether the Tor service is installed and running; outbound peer traffic uses its SOCKS5 proxy |
-| **I2P** | Always | Disabled (same as BCHN/Flowee until implemented) |
+| **I2P** | Always | Optional — when I2P Routing is on, reports whether the I2Pd service is installed and running; peer traffic can use its SAM bridge |
 | **Clearnet** | Always | Outbound unless a public address is published |
 | **Stratum V2** | Always | Disabled while the toggle is off; otherwise success once a socket listens on 3335 (`/proc/net/tcp`) |
+| **ZeroMQ** | Always | Disabled while the toggle is off; otherwise success once sockets listen on bridge ports 28336 and 28337 (`/proc/net/tcp`) |
 | **UTXO-Z Storage** / **IPC / C-API** | Always | Knuth-specific capability rows |
 
 The stored `fullySynced` flag records a successful check and is not proof of
@@ -208,6 +232,7 @@ current connectivity or synchronization.
 | Package | Optional | Purpose |
 |---|---|---|
 | `tor` | yes (optional) | Declared in the package manifest and activated as a running dependency when **Node Settings → Tor Routing** is enabled. All outbound peer traffic goes through its SOCKS5 proxy with stream isolation. |
+| `i2pd` | yes (optional) | Declared in the package manifest (`>=3.0.0:4`) and activated as a running dependency when **Node Settings → I2P Routing** is enabled. Knuth connects to the `i2pd` package's SAM bridge (`sam-multi`, port 7656) for I2P peers. |
 
 ---
 
@@ -222,19 +247,22 @@ current connectivity or synchronization.
 | `rpc.bind` | `::` | kth serves the per-network RPC port to dependent containers itself |
 | `net.hosts_file` | under `/data` | kth defaults to CWD `/` |
 | `net.proxy` | Tor SOCKS `IP:port` when Tor Routing is on; absent otherwise | kth requires a numeric proxy host; Tor resolves peer hostnames |
+| `net.i2psam` | I2Pd SAM `IP:port` when I2P Routing is on; absent otherwise | numeric SAM bridge address; I2P disabled when absent |
+| `zmq.pub*` | `tcp://0.0.0.0:28336` (block) and `:28337` (tx) when ZeroMQ Notifications is on; absent otherwise | bridge-only listeners for dependent services |
 | IPC / UTXOZ | true | capability flags for dependents |
 
 ---
 
 ## 12. Limitations and Differences
 
-1. **Built from a fork commit.** The `Dockerfile` builds pinned `CyberAshven/kth` commit `ef0246d3c41c0a79fcbf424599d52d17d0139304` with `sv2=True` and `socks5=True`; it includes the Stratum V2 TemplateLimits cap and large-template push (`k-nuth/kth#879`) before upstream merges them.
-2. **The build supports SV2 Noise, Mining Protocol and Job Declaration.** The package UI exposes the Template Provider toggle (`sv2.enabled`, `sv2.bind`, `sv2.port`); additional `sv2.*` keys can be set by hand and survive package writes, matching the fork build.
+1. **Built from an integration branch.** The `Dockerfile` builds pinned `CyberAshven/kth` commit `e33b62fefcab824c2027cccd61f13a250146cec8` with `sv2=True`, `socks5=True`, `i2p=True`, `neutrino=True`, `wallet=True` and `zmq=True`; it includes the merged k-nuth/kth features (SV2 large-template push and TemplateLimits, pool failover and route-latency, I2P, wallet stack, ZeroMQ and coinbase-only-first templates) before upstream releases them.
+2. **The build supports SV2 Noise, Mining Protocol, Job Declaration, failover and route-latency selection.** The package UI exposes the Template Provider toggle (`sv2.enabled`, `sv2.bind`, `sv2.port`); additional `sv2.*` keys (including `sv2.jd.*`, `sv2.noise` and `sv2.mining.*`) can be set by hand and survive package writes, matching the fork build.
 3. **Synchronization requires JSON-RPC.** Native validated height/hash, fresh peer status, and tip time determine health. Raw block files and old log heights do not establish validation progress.
 4. **gRPC not exposed** in this package.
-5. **Tor routing is outbound only.** The build supports Tor through the SOCKS5 proxy (`net.proxy` / `net.proxy_randomize`); inbound onion addresses and I2P are not supported by this build.
-6. **JSON-RPC is kth's own.** Dependents talk to kth directly on the per-network RPC port; the package adds no proxy or adapters. A method the pinned release does not implement returns kth's own error.
-7. **Database compatibility.** Knuth 1.4.0 and later cannot reuse a 1.3.x UTXO-Z database, and 1.5.0 and later cannot reuse a 1.4.x database (LMDB 1.0). Rebuild before starting them; automatic version builds do not make future database formats compatible.
+5. **Tor and I2P routing are outbound-first.** Tor uses the SOCKS5 proxy (`net.proxy` / `net.proxy_randomize`) and inbound onion addresses are not exposed by this package. I2P uses the optional I2Pd package's SAM bridge (`net.i2psam`); knuth rejects a SAM address that is not a numeric IP and port.
+6. **Wallet and Electrum support are compiled in but not exposed as an interface.** `node.wallet_electrum` accepts loopback addresses only; set it in `kth.cfg` for on-host use, not on a pruning node. ZeroMQ notifications are exposed bridge-only (ports 28336/28337), not on the LAN.
+7. **JSON-RPC is kth's own.** Dependents talk to kth directly on the per-network RPC port; the package adds no proxy or adapters. A method the pinned release does not implement returns kth's own error.
+8. **Database compatibility.** Knuth 1.4.0 and later cannot reuse a 1.3.x UTXO-Z database, and 1.5.0 and later cannot reuse a 1.4.x database (LMDB 1.0). Rebuild before starting them; automatic version builds do not make future database formats compatible.
 
 ---
 
@@ -294,10 +322,14 @@ networks:
   scalenet: { peer: 38333, rpc: 38332, db: /data/scalenet }
   chipnet:  { peer: 48333, rpc: 48332, db: /data/chipnet }
   regtest:  { peer: 18444, rpc: 18443, db: /data/regtest }
-config_keys_v1_3_0: [net.*, db.*, chain.*, node.*, rpc.*, log.*]
+config_keys_v1_3_0: [net.*, db.*, chain.*, node.*, rpc.*, log.*, sv2.*, zmq.*]
 db_mode: [full, blocks, pruned]   # not full_indexed/normal
 rpc_available: true               # built with rpc=jsonrpc; toggle must be on
-sv2_template_provider: { port: 3335, default: off, encryption: none }  # built with sv2=True
+sv2_template_provider: { port: 3335, default: off, encryption: none }  # built with sv2=True; failover/route-latency via sv2.jd.*
+i2p: { toggle: i2pEnabled, dependency: i2pd, sam_host: sam-multi, sam_port: 7656 }  # built with i2p=True
+tor: { toggle: torEnabled, dependency: tor, socks_port: 9050 }  # built with socks5=True
+zmq: { toggle: zmqEnabled, block_port: 28336, tx_port: 28337, bridge_only: true }  # built with zmq=True
+wallet_electrum: { key: node.wallet_electrum, loopback_only: true }  # built with neutrino=True, wallet=True
 volumes:
   main: /data
   public: rpc/rpc.json for dependents; not backed up

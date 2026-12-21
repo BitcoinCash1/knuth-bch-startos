@@ -7,6 +7,10 @@ export const rpcInterfaceId = 'rpc'
 export const sv2InterfaceId = 'sv2'
 // Stratum V2 Template Provider, the same port on every network.
 export const sv2Port = 3335
+// ZeroMQ notification listeners (block/tx), bridge-only and outside the
+// per-network RPC/peer range (testnet4 uses 28332/28333).
+export const zmqBlockPort = 28336
+export const zmqTxPort = 28337
 export const rootDir = '/data'
 
 // ── Network types ─────────────────────────────────────────────────────────────

@@ -4,6 +4,8 @@ import {
   rpcInterfaceId,
   sv2InterfaceId,
   sv2Port,
+  zmqBlockPort,
+  zmqTxPort,
   networkPorts,
   Network,
 } from './utils'
@@ -17,6 +19,7 @@ export const setInterfaces = sdk.setupInterfaces(async ({ effects }) => {
       rpcEnabled: s.rpcEnabled,
       rpcUser: s.rpcUser,
       sv2Enabled: s.sv2Enabled,
+      zmqEnabled: s.zmqEnabled,
     }))
     .const(effects)
   const network: Network = store?.network ?? 'mainnet'
@@ -94,6 +97,29 @@ export const setInterfaces = sdk.setupInterfaces(async ({ effects }) => {
       query: {},
     })
     receipts.push(await sv2Origin.export([sv2]))
+  }
+
+  // ── ZeroMQ notifications (bridge-only, like BCHN) ─────────────────────────
+  // ZeroMQ is unauthenticated and carries the node's own transactions, so no
+  // interface puts it on the LAN.
+  if (store?.zmqEnabled) {
+    const zmqBlockMulti = sdk.MultiHost.of(effects, 'zmq')
+    const zmqBlockOrigin = await zmqBlockMulti.bindPort(zmqBlockPort, {
+      protocol: null,
+      preferredExternalPort: zmqBlockPort,
+      addSsl: null,
+      secure: { ssl: false },
+    })
+    receipts.push(await zmqBlockOrigin.export([]))
+
+    const zmqTxMulti = sdk.MultiHost.of(effects, 'zmq-tx')
+    const zmqTxOrigin = await zmqTxMulti.bindPort(zmqTxPort, {
+      protocol: null,
+      preferredExternalPort: zmqTxPort,
+      addSsl: null,
+      secure: { ssl: false },
+    })
+    receipts.push(await zmqTxOrigin.export([]))
   }
 
   return receipts

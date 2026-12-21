@@ -205,6 +205,20 @@ const dict = {
   'Template Provider listening on port ${port}': 188,
   'Waiting for the Template Provider on port ${port}': 189,
   'Block templates for Stratum V2 pools and job declarators, unencrypted': 190,
+  // Node Settings: ZeroMQ and I2P, ZeroMQ and I2P health checks
+  'Core node behavior, database mode, RPC, Stratum V2, Tor, I2P, ZeroMQ, IPC capabilities, and UTXOZ support.': 191,
+  'ZeroMQ Notifications': 192,
+  'Publish new block tips and transactions over ZeroMQ (BCHN-compatible topics) for local indexers and pools on the internal bridge ports 28336 (blocks) and 28337 (transactions). Not exposed on the LAN.': 193,
+  'I2P Routing': 194,
+  'Connect to BCH peers over I2P through the I2Pd package’s SAM bridge. Requires the I2Pd service; Knuth creates a destination and logs its .b32.i2p address when incoming I2P is enabled.': 195,
+  ZeroMQ: 196,
+  'ZeroMQ notifications are off': 197,
+  'Publishing on bridge ports ${block}/${tx}': 198,
+  'Waiting for the ZeroMQ listeners': 199,
+  'I2P is optional and currently off': 200,
+  'I2Pd is not installed': 201,
+  'I2Pd is not running': 202,
+  'Peer traffic can use I2P through the I2Pd SAM bridge': 203,
 } as const
 
 /**

@@ -19,6 +19,19 @@ export const long = {
     'Knuth est un nœud complet Bitcoin Cash haute performance écrit en C++. Il valide les blocs, relaie les transactions et synchronise la chaîne de blocs BCH. Ce paquet expose les paramètres du nœud, une interface JSON-RPC facultative compatible Bitcoin Cash (Knuth v1.3.0+, avec getblocktemplatelight et submitblocklight pour les pools de minage), ainsi que les capacités de compatibilité IPC/C-API et UTXOZ. gRPC n’est pas exposé dans cette version du paquet.',
 }
 
+export const i2pdDescription = {
+  en_US:
+    'Optional I2Pd package integration. When I2P Routing is on, Knuth connects to BCH peers over I2P through the I2Pd package’s SAM bridge.',
+  es_ES:
+    'Integración opcional con el paquete I2Pd. Cuando el enrutamiento por I2P está activado, Knuth se conecta con pares de BCH a través de I2P mediante el puente SAM del paquete I2Pd.',
+  de_DE:
+    'Optionale Integration des I2Pd-Pakets. Wenn I2P-Routing aktiviert ist, verbindet sich Knuth über die SAM-Brücke des I2Pd-Pakets mit BCH-Peers über I2P.',
+  pl_PL:
+    'Opcjonalna integracja z pakietem I2Pd. Gdy routing przez I2P jest włączony, Knuth łączy się z peerami BCH przez I2P za pomocą mostu SAM pakietu I2Pd.',
+  fr_FR:
+    'Intégration facultative du paquet I2Pd. Lorsque le routage I2P est activé, Knuth se connecte aux pairs BCH via I2P par le pont SAM du paquet I2Pd.',
+}
+
 export const torDescription = {
   en_US:
     'Optional Tor package integration. When Tor Routing is on, all outbound peer traffic is sent through the Tor package’s SOCKS5 proxy.',
