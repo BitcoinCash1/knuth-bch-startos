@@ -15,7 +15,7 @@ what is specific to running it on StartOS once it is installed.
 - **P2P** (port follows the selected network)
 - Optional **JSON-RPC**, served by Knuth itself
 - The same multi-network layout as BCHN / BCHD / Flowee: mainnet under `/data/blockchain`, testnets under `/data/<network>/`
-- Optional **Tor** package integration; outbound peer traffic currently uses clearnet
+- Optional **Tor** package integration; outbound peer traffic uses Tor's SOCKS5 proxy
 - Optional **Stratum V2 Template Provider** on port 3335, off by default
 
 ## Getting started
@@ -82,17 +82,19 @@ or the RPC credentials reaches them automatically.
 
 Turn on **Node Settings → Stratum V2 Template Provider** to serve block templates to
 Stratum V2 pools and job declarators on port 3335 (the same port on every network).
-The **Stratum V2** row on the dashboard turns green once Knuth listens. Knuth serves it
-unencrypted: it has no Noise encryption, mining server or Job Declaration client yet,
-so use it only on a network you trust. Mining pools that use JSON-RPC
+The **Stratum V2** row on the dashboard turns green once Knuth listens. The package
+build includes BCH large-template support (`k-nuth/kth#879`) and SV2 Noise, Mining
+Protocol and Job Declaration; the UI exposes the Template Provider toggle, and the
+other `sv2.*` keys can be set in `kth.cfg` if needed. Mining pools that use JSON-RPC
 (`getblocktemplatelight` / `submitblocklight`) do not need it.
 
 ## Tor
 
 **Tor is optional.** Its dependency becomes active when Tor Routing is enabled.
-The toggle currently advertises the dependency and its health status; it does not
-configure an outbound SOCKS proxy in Knuth. Outbound peer traffic uses clearnet.
-For inbound onion access, use **Interfaces → Peer Interface → Add Onion Service**.
+When it is on, all outbound peer connections go through the Tor package's SOCKS5
+proxy with stream isolation; Tor resolves peer hostnames and a proxy failure never
+falls back to clearnet. Outbound onion addresses and I2P are not supported by this
+build.
 
 ## Maintenance
 

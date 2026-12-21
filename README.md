@@ -41,24 +41,25 @@
 | Field | Value |
 |---|---|
 | **Image ID** | `knuth` |
-| **Build** | `Dockerfile` builds the pinned Knuth release with JSON-RPC and the Stratum V2 Template Provider, and copies its matching GCC runtime |
+| **Build** | `Dockerfile` builds the pinned Knuth fork commit with JSON-RPC, Stratum V2 (Template Provider, Noise, Mining and Job Declaration) and SOCKS5, and copies its matching GCC runtime |
 | **Architectures** | Native `x86_64`; `aarch64` and `riscv64` use StartOS emulation of that image (`emulateMissing`). They are not native ARM or RISC-V builds. |
 | **Command** | `kth -c /data/kth.cfg --init_run --network <name>` |
 
 The node build follows the upstream recipe in
 [k-nuth/docker-images](https://github.com/k-nuth/docker-images) `kth/Dockerfile`, commit
 `8a75ca809d2cb8b25d13c8f58a8b8ea0fc8a5b56`, with its pinned GCC 16.2 toolchain and
-`rpc=jsonrpc` / `tests=False` Conan options (kth 1.6.0 and later need both). Two
-differences: the build stage upgrades Conan to the newest 2.x release, as kth's own CI
-does (the pinned toolchain ships Conan 2.24.0, and kth 1.5.0 pulls `openssl/4.1.0`,
-whose recipe requires Conan 2.25 or later), and it adds `sv2=True`, which compiles in
-the Stratum V2 Template Provider. The official `ghcr.io/k-nuth/kth` image is built
-without `sv2`, which is why the package keeps the source build. Neither build has
-`hybrid_signatures`, so kth refuses to start with a `fork.peano_activation_time` date.
-The package adds runtime utilities; it does not patch the Knuth node or put anything
-between it and its RPC clients. `KTH_BUILD_JOBS` in the environment caps the compile
-jobs of a local build; unset, the build uses every CPU.
-The SDK is pinned to `@start9labs/start-sdk` 4.1.0.
+`rpc=jsonrpc` / `tests=False` Conan options (kth 1.6.0 and later need both), and builds
+the pinned fork commit `ef0246d3c41c0a79fcbf424599d52d17d0139304` of
+`CyberAshven/kth`. That commit includes k-nuth/kth#879 (BCH large-template push and the
+TemplateLimits cap) plus current upstream master, and is built with `sv2=True` and
+`socks5=True`. The build stage upgrades Conan to the newest 2.x release, as kth's own
+CI does (the pinned toolchain ships Conan 2.24.0, and kth 1.5.0 pulls `openssl/4.1.0`,
+whose recipe requires Conan 2.25 or later). The build has no `hybrid_signatures`, so
+kth refuses to start with a `fork.peano_activation_time` date. The package adds runtime
+utilities; it does not patch the Knuth node or put anything between it and its RPC
+clients. `KTH_BUILD_JOBS` in the environment caps the compile jobs of a local build;
+unset, the build uses every CPU.
+The SDK is pinned to `@start9labs/start-sdk` 5.0.1.
 
 ---
 
@@ -133,8 +134,13 @@ installation starts with an empty database and does not need this action.
 | **Node Settings** | db mode (`full` / `blocks` / `pruned`), max size (pruned), connections, latency, verbose log, **JSON-RPC toggle**, **Stratum V2 Template Provider toggle**, IPC, UTXOZ, Tor |
 
 The Stratum V2 toggle (`sv2Enabled` in `store.json`, off by default) makes `main` write
-`sv2.enabled=true`, `sv2.bind=0.0.0.0` and `sv2.port=3335` to `kth.cfg` on every start,
+`sv2.enabled=true`, `sv2.bind=::` and `sv2.port=3335` to `kth.cfg` on every start,
 or `sv2.enabled=false` when it is off.
+
+Tor Routing (`torEnabled` in `store.json`) writes `net.proxy=<OS IP>:<Tor SOCKS port>`
+and `net.proxy_randomize=true` to `kth.cfg` on every start, and removes `net.proxy`
+when the toggle is off. The proxy host is numeric (kth requires `IP:port`) and the
+port comes from the Tor service bridge address.
 
 Interfaces are refreshed when the selected network, RPC toggle, or RPC username
 changes. New RPC passwords use the operating system's cryptographic random
@@ -186,7 +192,7 @@ backed up: it is rewritten from `store.json` on every init, restore included.
 | **RPC** (daemon ready) | Always | `getblockchaininfo` when JSON-RPC is on; otherwise the `kth` process |
 | **Blockchain Sync** | Always | Native `getblockchaininfo` validated height/hash; any gap behind headers stays loading. On public networks, a current positive peer count and readable recent tip are also required. A tip older than 3 hours (24 hours on scalenet) stays loading. Regtest has no peer or tip-age requirement. With RPC off or unreadable, sync is unverifiable and stays loading. |
 | **Peer Connections** | Always | Knuth `Peers: n/m` status log, accepted only when its timestamp is less than 2 minutes old; missing or stale status stays loading. |
-| **Tor** | Always | Optional — listed as a dependency; health is disabled until Tor routing is turned on |
+| **Tor** | Always | Optional — when Tor Routing is on, reports whether the Tor service is installed and running; outbound peer traffic uses its SOCKS5 proxy |
 | **I2P** | Always | Disabled (same as BCHN/Flowee until implemented) |
 | **Clearnet** | Always | Outbound unless a public address is published |
 | **Stratum V2** | Always | Disabled while the toggle is off; otherwise success once a socket listens on 3335 (`/proc/net/tcp`) |
@@ -201,7 +207,7 @@ current connectivity or synchronization.
 
 | Package | Optional | Purpose |
 |---|---|---|
-| `tor` | yes (optional) | Declared in the package manifest and activated as a running dependency when **Node Settings → Tor Routing** is enabled. The toggle advertises the integration; it does not configure an outbound SOCKS proxy in Knuth. |
+| `tor` | yes (optional) | Declared in the package manifest and activated as a running dependency when **Node Settings → Tor Routing** is enabled. All outbound peer traffic goes through its SOCKS5 proxy with stream isolation. |
 
 ---
 
@@ -213,19 +219,20 @@ current connectivity or synchronization.
 | `--network` | from store | v1.3.0 network select |
 | `db.db_mode` | `full` | indexed; required for Fulcrum/Explorer |
 | `rpc.enabled` | false | opt-in; credentials pre-generated |
-| `rpc.bind` | `0.0.0.0` | kth serves the per-network RPC port to dependent containers itself |
+| `rpc.bind` | `::` | kth serves the per-network RPC port to dependent containers itself |
 | `net.hosts_file` | under `/data` | kth defaults to CWD `/` |
+| `net.proxy` | Tor SOCKS `IP:port` when Tor Routing is on; absent otherwise | kth requires a numeric proxy host; Tor resolves peer hostnames |
 | IPC / UTXOZ | true | capability flags for dependents |
 
 ---
 
 ## 12. Limitations and Differences
 
-1. **Built from source.** The `Dockerfile` builds the pinned release using the merged upstream recipe plus the `sv2` option. Release checks try the official image first for their version and JSON-RPC check and build the package image when it is unavailable.
-2. **The Stratum V2 Template Provider is upstream's plaintext one.** Knuth 1.10.0 has no Noise encryption, Mining Protocol server or Job Declaration client; those are open upstream pull requests. The package enables only `sv2.enabled`, `sv2.bind` and `sv2.port`.
+1. **Built from a fork commit.** The `Dockerfile` builds pinned `CyberAshven/kth` commit `ef0246d3c41c0a79fcbf424599d52d17d0139304` with `sv2=True` and `socks5=True`; it includes the Stratum V2 TemplateLimits cap and large-template push (`k-nuth/kth#879`) before upstream merges them.
+2. **The build supports SV2 Noise, Mining Protocol and Job Declaration.** The package UI exposes the Template Provider toggle (`sv2.enabled`, `sv2.bind`, `sv2.port`); additional `sv2.*` keys can be set by hand and survive package writes, matching the fork build.
 3. **Synchronization requires JSON-RPC.** Native validated height/hash, fresh peer status, and tip time determine health. Raw block files and old log heights do not establish validation progress.
 4. **gRPC not exposed** in this package.
-5. The Tor toggle declares the optional dependency but does not configure outbound SOCKS routing; outbound peers use clearnet.
+5. **Tor routing is outbound only.** The build supports Tor through the SOCKS5 proxy (`net.proxy` / `net.proxy_randomize`); inbound onion addresses and I2P are not supported by this build.
 6. **JSON-RPC is kth's own.** Dependents talk to kth directly on the per-network RPC port; the package adds no proxy or adapters. A method the pinned release does not implement returns kth's own error.
 7. **Database compatibility.** Knuth 1.4.0 and later cannot reuse a 1.3.x UTXO-Z database, and 1.5.0 and later cannot reuse a 1.4.x database (LMDB 1.0). Rebuild before starting them; automatic version builds do not make future database formats compatible.
 

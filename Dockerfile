@@ -21,6 +21,10 @@ FROM --platform=linux/amd64 ${TOOLCHAIN} AS kth-build
 
 # kth release version WITHOUT the leading "v" (conan wants 1.3.0, not v1.3.0).
 ARG KNUTH_VERSION=1.11.0
+# The fork carries the Stratum V2 large-template push and TemplateLimits cap
+# (k-nuth/kth#879, not yet merged upstream) plus current master. Re-pin when
+# upstream lands those commits in a release.
+ARG KNUTH_COMMIT=ef0246d3c41c0a79fcbf424599d52d17d0139304
 ARG CURRENCY=BCH
 # Compile jobs; unset uses every CPU. Local builds cap it through the
 # KTH_BUILD_JOBS environment variable (see buildArgs in the manifest).
@@ -32,30 +36,48 @@ ARG KTH_BUILD_JOBS=
 # ConanCenter recipe requires Conan >= 2.25.
 RUN pip install --no-cache-dir --upgrade "conan>=2.25,<3" "kthbuild>=4,<5"
 
+# Build from the pinned fork commit so the Stratum V2 TemplateLimits fix and
+# large-template push are in the node before upstream releases them.
+RUN git init /src \
+ && git -C /src remote add origin https://github.com/CyberAshven/kth.git \
+ && git -C /src fetch --depth 1 origin "${KNUTH_COMMIT}" \
+ && git -C /src checkout --detach FETCH_HEAD \
+ && test "$(git -C /src rev-parse HEAD)" = "${KNUTH_COMMIT}"
+
 # `console=True` is deliberately NOT passed: it builds the per-module demo
 # programs, and src/domain/console/main.cpp does not compile in v1.3.0. The node
 # binary comes from src/node-exe under BUILD_NODE_EXE, which defaults ON.
 # `tests=False` keeps the VMB test suite out of a source build.
 # `rpc=jsonrpc` compiles in the JSON-RPC server (kth's default backend). The two
 # boost options are the upstream recipe's, from its move to GCC 16.2.
-# `sv2=True` compiles in the Stratum V2 Template Provider,
-# which the official image leaves out; it stays off unless Node Settings turns
-# it on.
+# `sv2=True` compiles in Stratum V2; `socks5=True` compiles in the outbound
+# SOCKS5 proxy used by Tor Routing.
 RUN conan profile detect --force \
  && conan remote add kth https://packages.kth.cash/api/ --force \
- && conan install --requires=kth/${KNUTH_VERSION} \
+ && cd /src \
+ && conan install conanfile.py --version="${KNUTH_VERSION}" \
       ${KTH_BUILD_JOBS:+-c tools.build:jobs=${KTH_BUILD_JOBS}} \
-      --deployer=direct_deploy --output-folder=/deploy --build=missing \
-      -o "kth/*:currency=${CURRENCY}" \
-      -o "kth/*:rpc=jsonrpc" \
-      -o "kth/*:sv2=True" \
-      -o "kth/*:tests=False" \
+      -of build --build=missing \
+      -o "currency=${CURRENCY}" \
+      -o "rpc=jsonrpc" \
+      -o "sv2=True" \
+      -o "socks5=True" \
+      -o "tests=False" \
       -o "utxoz/*:with_tests=False" \
       -o "utxoz/*:with_benchmarks=False" \
       -o "utxoz/*:with_large_benchmarks=False" \
       -o "boost/*:without_cobalt=True" \
       -o "boost/*:without_stacktrace_backtrace=True" \
-      -s compiler.cppstd=23
+      -s compiler.cppstd=23 \
+ && cmake --preset conan-release \
+      -DGLOBAL_BUILD=ON \
+      -DENABLE_TEST=OFF \
+      -DCMAKE_BUILD_TYPE=Release \
+      -DKTH_WITH_SV2=ON \
+      -DKTH_WITH_SOCKS5=ON \
+ && cmake --build --preset conan-release \
+      ${KTH_BUILD_JOBS:+--parallel ${KTH_BUILD_JOBS}} \
+      --target node-exe
 
 # ── Runtime ─────────────────────────────────────────────────────────
 FROM --platform=linux/amd64 ubuntu:24.04
@@ -73,7 +95,7 @@ COPY --from=kth-build /usr/local/lib64/libstdc++.so.6* /opt/kth/lib/
 COPY --from=kth-build /usr/local/lib64/libgcc_s.so.1*  /opt/kth/lib/
 RUN echo /opt/kth/lib > /etc/ld.so.conf.d/kth.conf && ldconfig
 
-COPY --from=kth-build /deploy/direct_deploy/kth/bin/kth /usr/local/bin/kth
+COPY --from=kth-build /src/build/build/Release/src/node-exe/kth /usr/local/bin/kth
 
 WORKDIR /data
 VOLUME /data

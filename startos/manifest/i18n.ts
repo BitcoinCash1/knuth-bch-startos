@@ -21,13 +21,13 @@ export const long = {
 
 export const torDescription = {
   en_US:
-    'Optional Tor package integration. Inbound onion access is configured through StartOS Interfaces. This toggle does not configure an outbound SOCKS proxy in Knuth.',
+    'Optional Tor package integration. When Tor Routing is on, all outbound peer traffic is sent through the Tor package’s SOCKS5 proxy.',
   es_ES:
-    'Integración opcional con el paquete Tor. El acceso onion entrante se configura en Interfaces de StartOS. Esta opción no configura un proxy SOCKS saliente en Knuth.',
+    'Integración opcional con el paquete Tor. Cuando el enrutamiento por Tor está activado, todo el tráfico saliente con pares se envía a través del proxy SOCKS5 del paquete Tor.',
   de_DE:
-    'Optionale Integration des Tor-Pakets. Eingehender Onion-Zugriff wird über die StartOS-Schnittstellen eingerichtet. Diese Option richtet keinen ausgehenden SOCKS-Proxy in Knuth ein.',
+    'Optionale Integration des Tor-Pakets. Wenn Tor-Routing aktiviert ist, wird der gesamte ausgehende Peer-Verkehr über den SOCKS5-Proxy des Tor-Pakets geleitet.',
   pl_PL:
-    'Opcjonalna integracja z pakietem Tor. Dostęp przychodzący onion konfiguruje się przez Interfejsy StartOS. Ta opcja nie konfiguruje wychodzącego proxy SOCKS w Knuth.',
+    'Opcjonalna integracja z pakietem Tor. Gdy routing przez Tor jest włączony, cały wychodzący ruch do peerów jest wysyłany przez proxy SOCKS5 pakietu Tor.',
   fr_FR:
-    'Intégration facultative du paquet Tor. L’accès onion entrant se configure dans les Interfaces StartOS. Cette option ne configure pas de proxy SOCKS sortant dans Knuth.',
+    'Intégration facultative du paquet Tor. Lorsque le routage Tor est activé, tout le trafic sortant vers les pairs passe par le proxy SOCKS5 du paquet Tor.',
 }

@@ -15,7 +15,7 @@ const legacyConf = FileHelper.ini(
     base: sdk.volumes.main,
     subpath: 'kth.cfg',
   },
-  z.object({
+  z.looseObject({
     'network.inbound_connections': iniNumber.optional(),
     'network.outbound_connections': iniNumber.optional(),
     'network.relay_transactions': z.boolean().optional(),
