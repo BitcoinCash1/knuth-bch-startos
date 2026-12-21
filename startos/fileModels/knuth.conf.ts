@@ -35,6 +35,9 @@ export const shape = z.looseObject({
   // outside the StartOS volume. Pin it under /data (BCHN-style layout) so
   // bans/peers survive rebuilds and Delete Peer List works.
   'net.hosts_file': z.string().catch('/data/peers.dat'),
+  // Outbound SOCKS5 proxy (Tor), numeric IP:port. Absent disables proxying.
+  'net.proxy': z.string().optional(),
+  'net.proxy_randomize': z.boolean().catch(true),
 
   // [db]
   // Mainnet: /data/blockchain. Testnets: /data/<network> (same schema as
@@ -253,7 +256,7 @@ export const fullConfigSpec = sdk.InputSpec.of({
   torEnabled: sdk.Value.toggle({
     name: i18n('Tor Routing'),
     description: i18n(
-      'Prefer Tor for outbound peer connections when the Tor package is installed and running (same optional dependency pattern as BCHN/BCHD/Flowee). Knuth does not yet expose SOCKS/onion CLI flags equivalent to BCHN; this toggle marks the Tor dependency and surfaces Tor health. Inbound .onion is published via StartOS Interfaces → Peer → Add Onion Service.',
+      'Route all outbound peer connections through the Tor package’s SOCKS5 proxy, with fresh credentials per connection for Tor stream isolation. Requires the Tor service; peer hostnames are resolved by Tor and a proxy failure never falls back to clearnet.',
     ),
     default: false,
   }),

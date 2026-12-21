@@ -20,7 +20,7 @@ const dict = {
   'Tor is optional and currently off': 19,
   'Tor is not installed': 20,
   'Tor is not running': 21,
-  'Outbound only. Add an onion address to enable inbound.': 22,
+  'Peer traffic is routed through Tor': 22,
   I2P: 23,
   'I2P support is not implemented yet.': 24,
   Clearnet: 25,
@@ -61,7 +61,7 @@ const dict = {
   'UTXOZ Capability': 58,
   'Expose UTXOZ support capability for compatibility checks in dependent services.': 59,
   'Tor Routing': 60,
-  'Prefer Tor for outbound peer connections when the Tor package is installed and running (same optional dependency pattern as BCHN/BCHD/Flowee). Knuth does not yet expose SOCKS/onion CLI flags equivalent to BCHN; this toggle marks the Tor dependency and surfaces Tor health. Inbound .onion is published via StartOS Interfaces → Peer → Add Onion Service.': 61,
+  'Route all outbound peer connections through the Tor package’s SOCKS5 proxy, with fresh credentials per connection for Tor stream isolation. Requires the Tor service; peer hostnames are resolved by Tor and a proxy failure never falls back to clearnet.': 61,
   // actions/config/autoconfig.ts
   'Auto-Configure': 62,
   'Automatically configure Knuth for the needs of another service': 63,

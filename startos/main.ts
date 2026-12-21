@@ -12,6 +12,7 @@ import { storeJson } from './fileModels/store.json'
 import { knuthConf } from './fileModels/knuth.conf'
 import { mainMounts } from './mounts'
 import { i18n } from './i18n'
+import { socksHostId, socksPort } from 'tor-startos/startos/utils'
 
 export { mainMounts }
 
@@ -32,18 +33,27 @@ export const main = sdk.setupMain(async ({ effects }) => {
   const ipcEnabled = store?.ipcEnabled ?? true
   const sv2Enabled = store?.sv2Enabled ?? false
 
-  // Tor — get container IP (same pattern as BCHN/BCHD/Flowee)
-  const torIp = torEnabled
-    ? await sdk.getContainerIp(effects, { packageId: 'tor' }).const()
-    : null
-
-  let torRunning = false
-  if (torIp) {
-    sdk.getStatus(effects, { packageId: 'tor' }).onChange((status) => {
-      torRunning = status?.desired.main === 'running'
-      return { cancel: false }
+  // Tor SOCKS over the bridge. The bridge address only changes when tor's
+  // binding does; with the 9050 fallback it stays constant across tor
+  // install/update/uninstall. kth requires a numeric proxy host, so the host
+  // comes from the OS IP and only the port from the bridge address.
+  const torBridge = await sdk.host
+    .getBridgeAddress(effects, {
+      packageId: 'tor',
+      hostId: socksHostId,
+      internalPort: socksPort,
+      fallbackPort: socksPort,
     })
-  }
+    .const()
+  const torSocks = `${await sdk.getOsIp(effects)}:${new URL(`socks5://${torBridge}`).port}`
+
+  let torInstalled = false
+  let torRunning = false
+  sdk.getStatus(effects, { packageId: 'tor' }).onChange((status) => {
+    torInstalled = status !== null
+    torRunning = status?.desired.main === 'running'
+    return { cancel: false }
+  })
 
   // Knuth: -c config, --init_run, --network <name> (v1.3.0; old --chipnet flags are no-ops)
   const knuthArgs: string[] = [
@@ -83,6 +93,13 @@ export const main = sdk.setupMain(async ({ effects }) => {
       ? { 'sv2.enabled': true, 'sv2.bind': '::', 'sv2.port': sv2Port }
       : { 'sv2.enabled': false },
   )
+
+  // Tor Routing sends all outbound P2P through the SOCKS5 proxy. Absent proxy
+  // disables it; fresh credentials per connection isolate Tor streams.
+  await knuthConf.merge(effects, {
+    'net.proxy': torEnabled ? torSocks : undefined,
+    'net.proxy_randomize': true,
+  })
 
   const knuthSub = await sdk.SubContainer.of(
     effects,
@@ -459,7 +476,7 @@ export const main = sdk.setupMain(async ({ effects }) => {
                 message: i18n('Tor is optional and currently off'),
               }
             }
-            if (!torIp) {
+            if (!torInstalled) {
               return {
                 result: 'disabled' as const,
                 message: i18n('Tor is not installed'),
@@ -473,9 +490,7 @@ export const main = sdk.setupMain(async ({ effects }) => {
             }
             return {
               result: 'success' as const,
-              message: i18n(
-                'Outbound only. Add an onion address to enable inbound.',
-              ),
+              message: i18n('Peer traffic is routed through Tor'),
             }
           },
         },
