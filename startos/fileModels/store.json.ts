@@ -11,6 +11,8 @@ export const shape = z.looseObject({
   ipcEnabled: z.boolean().catch(true),
   utxozEnabled: z.boolean().catch(true),
   torEnabled: z.boolean().catch(false),
+  i2pEnabled: z.boolean().catch(false),
+  zmqEnabled: z.boolean().catch(false),
   sv2Enabled: z.boolean().catch(false),
   rpcEnabled: z.boolean().catch(false),
   rpcUser: z.string().catch(''),

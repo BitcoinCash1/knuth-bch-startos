@@ -47,6 +47,8 @@ export const autoconfig = sdk.Action.withInput(
       ipcEnabled: store?.ipcEnabled ?? true,
       utxozEnabled: store?.utxozEnabled ?? true,
       torEnabled: store?.torEnabled ?? false,
+      i2pEnabled: store?.i2pEnabled ?? false,
+      zmqEnabled: store?.zmqEnabled ?? false,
       sv2Enabled: store?.sv2Enabled ?? false,
     }
   },
@@ -92,6 +94,8 @@ export const autoconfig = sdk.Action.withInput(
     if (input.utxozEnabled !== undefined)
       storePatch.utxozEnabled = input.utxozEnabled
     if (input.torEnabled !== undefined) storePatch.torEnabled = input.torEnabled
+    if (input.i2pEnabled !== undefined) storePatch.i2pEnabled = input.i2pEnabled
+    if (input.zmqEnabled !== undefined) storePatch.zmqEnabled = input.zmqEnabled
     if (input.sv2Enabled !== undefined) storePatch.sv2Enabled = input.sv2Enabled
 
     if (Object.keys(storePatch).length > 0) {

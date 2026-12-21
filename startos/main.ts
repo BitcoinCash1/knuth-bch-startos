@@ -7,11 +7,14 @@ import {
   networkHostsFile,
   Network,
   sv2Port,
+  zmqBlockPort,
+  zmqTxPort,
 } from './utils'
 import { storeJson } from './fileModels/store.json'
 import { knuthConf } from './fileModels/knuth.conf'
 import { mainMounts } from './mounts'
 import { i18n } from './i18n'
+import { samHostId, samPort } from 'i2pd-startos/startos/utils'
 import { socksHostId, socksPort } from 'tor-startos/startos/utils'
 
 export { mainMounts }
@@ -26,6 +29,8 @@ export const main = sdk.setupMain(async ({ effects }) => {
   const netLabel = network.charAt(0).toUpperCase() + network.slice(1)
   const dataDir = networkDbDir(network)
   const torEnabled = store?.torEnabled ?? false
+  const i2pEnabled = store?.i2pEnabled ?? false
+  const zmqEnabled = store?.zmqEnabled ?? false
   const rpcEnabled = store?.rpcEnabled ?? false
   const rpcUser = store?.rpcUser ?? ''
   const rpcPassword = store?.rpcPassword ?? ''
@@ -33,10 +38,11 @@ export const main = sdk.setupMain(async ({ effects }) => {
   const ipcEnabled = store?.ipcEnabled ?? true
   const sv2Enabled = store?.sv2Enabled ?? false
 
-  // Tor SOCKS over the bridge. The bridge address only changes when tor's
-  // binding does; with the 9050 fallback it stays constant across tor
-  // install/update/uninstall. kth requires a numeric proxy host, so the host
-  // comes from the OS IP and only the port from the bridge address.
+  // Tor SOCKS and I2P SAM over their bridges. The bridge address only changes
+  // when the dependency's binding does; with the fallback port it stays
+  // constant across install/update/uninstall. kth requires a numeric proxy
+  // host, so the host comes from the OS IP and only the port from the bridge.
+  const osIp = await sdk.getOsIp(effects)
   const torBridge = await sdk.host
     .getBridgeAddress(effects, {
       packageId: 'tor',
@@ -45,13 +51,30 @@ export const main = sdk.setupMain(async ({ effects }) => {
       fallbackPort: socksPort,
     })
     .const()
-  const torSocks = `${await sdk.getOsIp(effects)}:${new URL(`socks5://${torBridge}`).port}`
+  const torSocks = `${osIp}:${new URL(`socks5://${torBridge}`).port}`
+  const i2pBridge = await sdk.host
+    .getBridgeAddress(effects, {
+      packageId: 'i2pd',
+      hostId: samHostId,
+      internalPort: samPort,
+      fallbackPort: samPort,
+    })
+    .const()
+  const i2pSam = `${osIp}:${new URL(`tcp://${i2pBridge}`).port}`
 
   let torInstalled = false
   let torRunning = false
   sdk.getStatus(effects, { packageId: 'tor' }).onChange((status) => {
     torInstalled = status !== null
     torRunning = status?.desired.main === 'running'
+    return { cancel: false }
+  })
+
+  let i2pdInstalled = false
+  let i2pdRunning = false
+  sdk.getStatus(effects, { packageId: 'i2pd' }).onChange((status) => {
+    i2pdInstalled = status !== null
+    i2pdRunning = status?.desired.main === 'running'
     return { cancel: false }
   })
 
@@ -100,6 +123,32 @@ export const main = sdk.setupMain(async ({ effects }) => {
     'net.proxy': torEnabled ? torSocks : undefined,
     'net.proxy_randomize': true,
   })
+
+  // I2P Routing connects through the i2pd SAM bridge. Absent address disables
+  // I2P; kth creates its own destination on first connection when incoming is
+  // enabled (the default) and logs the resulting .b32.i2p address.
+  await knuthConf.merge(effects, {
+    'net.i2psam': i2pEnabled ? i2pSam : undefined,
+  })
+
+  // ZeroMQ notifications bind every interface so dependent services on the
+  // host bridge can subscribe; the package exports the ports bridge-only.
+  await knuthConf.merge(
+    effects,
+    zmqEnabled
+      ? {
+          'zmq.pubhashblock': `tcp://0.0.0.0:${zmqBlockPort}`,
+          'zmq.pubrawblock': `tcp://0.0.0.0:${zmqBlockPort}`,
+          'zmq.pubhashtx': `tcp://0.0.0.0:${zmqTxPort}`,
+          'zmq.pubrawtx': `tcp://0.0.0.0:${zmqTxPort}`,
+        }
+      : {
+          'zmq.pubhashblock': undefined,
+          'zmq.pubrawblock': undefined,
+          'zmq.pubhashtx': undefined,
+          'zmq.pubrawtx': undefined,
+        },
+  )
 
   const knuthSub = await sdk.SubContainer.of(
     effects,
@@ -244,10 +293,10 @@ export const main = sdk.setupMain(async ({ effects }) => {
     }
   }
 
-  // A listening socket on the Template Provider port, from /proc/net/tcp
-  // (state 0A); the image has no netstat or ss.
-  async function sv2Listening(): Promise<boolean> {
-    const port = sv2Port.toString(16).toUpperCase().padStart(4, '0')
+  // A listening socket on the given TCP port, from /proc/net/tcp (state 0A);
+  // the image has no netstat or ss.
+  async function portListening(listenPort: number): Promise<boolean> {
+    const port = listenPort.toString(16).toUpperCase().padStart(4, '0')
     try {
       const res = await knuthSub.exec([
         'sh',
@@ -448,7 +497,7 @@ export const main = sdk.setupMain(async ({ effects }) => {
               }
             }
             const port = String(sv2Port)
-            return (await sv2Listening())
+            return (await portListening(sv2Port))
               ? {
                   result: 'success' as const,
                   message: i18n('Template Provider listening on port ${port}', {
@@ -462,6 +511,36 @@ export const main = sdk.setupMain(async ({ effects }) => {
                     { port },
                   ),
                 }
+          },
+        },
+        requires: ['primary'],
+      })
+      .addHealthCheck('zmq', {
+        ready: {
+          display: i18n('ZeroMQ'),
+          fn: async () => {
+            if (!zmqEnabled) {
+              return {
+                result: 'disabled' as const,
+                message: i18n('ZeroMQ notifications are off'),
+              }
+            }
+            if (
+              (await portListening(zmqBlockPort)) &&
+              (await portListening(zmqTxPort))
+            ) {
+              return {
+                result: 'success' as const,
+                message: i18n('Publishing on bridge ports ${block}/${tx}', {
+                  block: String(zmqBlockPort),
+                  tx: String(zmqTxPort),
+                }),
+              }
+            }
+            return {
+              result: 'starting' as const,
+              message: i18n('Waiting for the ZeroMQ listeners'),
+            }
           },
         },
         requires: ['primary'],
@@ -499,10 +578,32 @@ export const main = sdk.setupMain(async ({ effects }) => {
       .addHealthCheck('i2p', {
         ready: {
           display: i18n('I2P'),
-          fn: () => ({
-            result: 'disabled' as const,
-            message: i18n('I2P support is not implemented yet.'),
-          }),
+          fn: () => {
+            if (!i2pEnabled) {
+              return {
+                result: 'disabled' as const,
+                message: i18n('I2P is optional and currently off'),
+              }
+            }
+            if (!i2pdInstalled) {
+              return {
+                result: 'disabled' as const,
+                message: i18n('I2Pd is not installed'),
+              }
+            }
+            if (!i2pdRunning) {
+              return {
+                result: 'disabled' as const,
+                message: i18n('I2Pd is not running'),
+              }
+            }
+            return {
+              result: 'success' as const,
+              message: i18n(
+                'Peer traffic can use I2P through the I2Pd SAM bridge',
+              ),
+            }
+          },
         },
         requires: [],
       })

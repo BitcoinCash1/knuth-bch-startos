@@ -9,7 +9,7 @@ export const configure = sdk.Action.withInput(
   async ({ effects }) => ({
     name: i18n('Node Settings'),
     description: i18n(
-      'Core node behavior, database mode, IPC capabilities, and UTXOZ support.',
+      'Core node behavior, database mode, RPC, Stratum V2, Tor, I2P, ZeroMQ, IPC capabilities, and UTXOZ support.',
     ),
     warning: null,
     allowedStatuses: 'any',
@@ -37,6 +37,8 @@ export const configure = sdk.Action.withInput(
       ipcEnabled: store?.ipcEnabled ?? true,
       utxozEnabled: store?.utxozEnabled ?? true,
       torEnabled: store?.torEnabled ?? false,
+      i2pEnabled: store?.i2pEnabled ?? false,
+      zmqEnabled: store?.zmqEnabled ?? false,
       sv2Enabled: store?.sv2Enabled ?? false,
     }
   },
@@ -76,10 +78,12 @@ export const configure = sdk.Action.withInput(
       ipcEnabled: input.ipcEnabled ?? true,
       utxozEnabled: input.utxozEnabled ?? true,
       torEnabled: input.torEnabled ?? false,
+      i2pEnabled: input.i2pEnabled ?? false,
+      zmqEnabled: input.zmqEnabled ?? false,
       sv2Enabled: input.sv2Enabled ?? false,
     })
 
-    // rpcEnabled/ipcEnabled/utxozEnabled/torEnabled/sv2Enabled live in store.json, which
+    // rpcEnabled/ipcEnabled/utxozEnabled/torEnabled/i2pEnabled/zmqEnabled/sv2Enabled live in store.json, which
     // main reads with .once() — without an explicit restart the toggle would
     // save but never take effect. kth.cfg is watched via .const, but restarting
     // once here covers both.

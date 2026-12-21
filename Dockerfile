@@ -3,11 +3,13 @@
 # kth/Dockerfile at 8a75ca809d2cb8b25d13c8f58a8b8ea0fc8a5b56 (#10: GCC 16.2,
 # which kth requires since 1.6.0; #13: rpc=jsonrpc, the RPC backend option kth
 # has taken since 1.6.0 in place of rpc=True). The official ghcr.io/k-nuth/kth
-# image is built without the sv2 option, so the package builds kth itself.
+# image is built without the optional sv2, socks5, i2p, neutrino/wallet and zmq
+# features, so the package builds kth itself from the pinned integration branch.
 # Release checks validate the binary version and JSON-RPC on the official image
-# and otherwise on this source build. No node patches are applied to the
-# released binary. Two differences from that recipe: the Conan upgrade below,
-# without which it cannot build kth 1.5.0, and the sv2 option.
+# and otherwise on this source build. No patch files are applied to the source
+# tree. Differences from that recipe: the Conan upgrade below, without which it
+# cannot build kth 1.5.0, the optional feature options, and building from the
+# pinned fork commit.
 #
 # Cross-compiled with pure Go-style static linkage is not applicable; kth is C++,
 # so this stage uses the project's own toolchain image to match the compile
@@ -21,10 +23,14 @@ FROM --platform=linux/amd64 ${TOOLCHAIN} AS kth-build
 
 # kth release version WITHOUT the leading "v" (conan wants 1.3.0, not v1.3.0).
 ARG KNUTH_VERSION=1.11.0
-# The fork carries the Stratum V2 large-template push and TemplateLimits cap
-# (k-nuth/kth#879, not yet merged upstream) plus current master. Re-pin when
-# upstream lands those commits in a release.
-ARG KNUTH_COMMIT=ef0246d3c41c0a79fcbf424599d52d17d0139304
+# The fork integration branch (CyberAshven/kth start9/knuth-integration) carries
+# current upstream master plus the reviewed k-nuth/kth pull requests: Stratum V2
+# large-template push and TemplateLimits cap (#879), SV2 pool failover and
+# route-latency (#1005), I2P SAM (#808/#1129), the wallet stack (#1087-#1091),
+# ZeroMQ notifications (#1182), coinbase-only-first templates (#1184), and the
+# RPC, chain and wallet fixes merged into the branch. Re-pin when upstream
+# releases them.
+ARG KNUTH_COMMIT=e33b62fefcab824c2027cccd61f13a250146cec8
 ARG CURRENCY=BCH
 # Compile jobs; unset uses every CPU. Local builds cap it through the
 # KTH_BUILD_JOBS environment variable (see buildArgs in the manifest).
@@ -36,8 +42,8 @@ ARG KTH_BUILD_JOBS=
 # ConanCenter recipe requires Conan >= 2.25.
 RUN pip install --no-cache-dir --upgrade "conan>=2.25,<3" "kthbuild>=4,<5"
 
-# Build from the pinned fork commit so the Stratum V2 TemplateLimits fix and
-# large-template push are in the node before upstream releases them.
+# Build from the pinned fork integration commit so the merged features are in
+# the node before upstream releases them.
 RUN git init /src \
  && git -C /src remote add origin https://github.com/CyberAshven/kth.git \
  && git -C /src fetch --depth 1 origin "${KNUTH_COMMIT}" \
@@ -51,7 +57,10 @@ RUN git init /src \
 # `rpc=jsonrpc` compiles in the JSON-RPC server (kth's default backend). The two
 # boost options are the upstream recipe's, from its move to GCC 16.2.
 # `sv2=True` compiles in Stratum V2; `socks5=True` compiles in the outbound
-# SOCKS5 proxy used by Tor Routing.
+# SOCKS5 proxy used by Tor Routing; `i2p=True` compiles in the I2P SAM bridge
+# client; `neutrino=True` and `wallet=True` compile in compact block filters
+# and the node's own wallet/Electrum support (wallet requires neutrino);
+# `zmq=True` compiles in BCHN-compatible ZeroMQ notifications.
 RUN conan profile detect --force \
  && conan remote add kth https://packages.kth.cash/api/ --force \
  && cd /src \
@@ -62,6 +71,10 @@ RUN conan profile detect --force \
       -o "rpc=jsonrpc" \
       -o "sv2=True" \
       -o "socks5=True" \
+      -o "i2p=True" \
+      -o "neutrino=True" \
+      -o "wallet=True" \
+      -o "zmq=True" \
       -o "tests=False" \
       -o "utxoz/*:with_tests=False" \
       -o "utxoz/*:with_benchmarks=False" \
@@ -75,6 +88,10 @@ RUN conan profile detect --force \
       -DCMAKE_BUILD_TYPE=Release \
       -DKTH_WITH_SV2=ON \
       -DKTH_WITH_SOCKS5=ON \
+      -DKTH_WITH_I2P=ON \
+      -DKTH_WITH_NEUTRINO=ON \
+      -DKTH_WITH_WALLET=ON \
+      -DKTH_WITH_ZMQ=ON \
  && cmake --build --preset conan-release \
       ${KTH_BUILD_JOBS:+--parallel ${KTH_BUILD_JOBS}} \
       --target node-exe

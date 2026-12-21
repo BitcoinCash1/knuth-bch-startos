@@ -10,7 +10,8 @@ const iniNumber = z
 // database.* -> db.*, blockchain.* -> chain.*, and relay_transactions moved to
 // [node]). kth calls allow_config_extras(), so stale keys are silently ignored
 // rather than rejected — a wrong name here fails quietly. Checked against
-// kth v1.10.0, whose only new key is fork.peano_activation_time.
+// kth v1.11.0 plus the optional features compiled into the package fork
+// (I2P, Neutrino/wallet and ZeroMQ).
 // looseObject: a key set by hand that is not modelled here survives a merge.
 export const shape = z.looseObject({
   // [log]
@@ -38,6 +39,10 @@ export const shape = z.looseObject({
   // Outbound SOCKS5 proxy (Tor), numeric IP:port. Absent disables proxying.
   'net.proxy': z.string().optional(),
   'net.proxy_randomize': z.boolean().catch(true),
+  // I2P peers through the i2pd SAM bridge, numeric IP:port. Absent disables I2P.
+  'net.i2psam': z.string().optional(),
+  'net.i2p_accept_incoming': z.boolean().catch(true),
+  'net.i2p_private_key_file': z.string().optional(),
 
   // [db]
   // Mainnet: /data/blockchain. Testnets: /data/<network> (same schema as
@@ -120,6 +125,10 @@ export const shape = z.looseObject({
   // Display mode: tui | log | daemon. Must stay "log" under StartOS — the TUI
   // expects a terminal and would break log capture.
   'node.display': z.enum(['tui', 'log', 'daemon']).catch('log'),
+  // Local Electrum listener compiled in with the wallet option. Loopback only
+  // (127.0.0.0/8 or [::1]); absent turns it off. Refused on a pruning node.
+  'node.wallet_electrum': z.string().optional(),
+  'node.wallet_birthday': iniNumber.catch(0),
 
   // [fork] BIP activation toggles — consensus, never exposed (see note below).
   'fork.bip16': z.boolean().optional(),
@@ -147,6 +156,17 @@ export const shape = z.looseObject({
   'sv2.enabled': z.boolean().catch(false),
   'sv2.bind': z.string().optional(),
   'sv2.port': iniNumber.optional(),
+
+  // [zmq] — BCHN-compatible ZeroMQ notifications, compiled in with the zmq
+  // Conan option. main writes the four topic addresses from store.json.
+  'zmq.pubhashblock': z.string().optional(),
+  'zmq.pubrawblock': z.string().optional(),
+  'zmq.pubhashtx': z.string().optional(),
+  'zmq.pubrawtx': z.string().optional(),
+  'zmq.pubhashblockhwm': iniNumber.optional(),
+  'zmq.pubrawblockhwm': iniNumber.optional(),
+  'zmq.pubhashtxhwm': iniNumber.optional(),
+  'zmq.pubrawtxhwm': iniNumber.optional(),
 })
 
 export const knuthConf = FileHelper.ini(
@@ -253,10 +273,24 @@ export const fullConfigSpec = sdk.InputSpec.of({
     ),
     default: false,
   }),
+  zmqEnabled: sdk.Value.toggle({
+    name: i18n('ZeroMQ Notifications'),
+    description: i18n(
+      'Publish new block tips and transactions over ZeroMQ (BCHN-compatible topics) for local indexers and pools on the internal bridge ports 28336 (blocks) and 28337 (transactions). Not exposed on the LAN.',
+    ),
+    default: false,
+  }),
   torEnabled: sdk.Value.toggle({
     name: i18n('Tor Routing'),
     description: i18n(
       'Route all outbound peer connections through the Tor package’s SOCKS5 proxy, with fresh credentials per connection for Tor stream isolation. Requires the Tor service; peer hostnames are resolved by Tor and a proxy failure never falls back to clearnet.',
+    ),
+    default: false,
+  }),
+  i2pEnabled: sdk.Value.toggle({
+    name: i18n('I2P Routing'),
+    description: i18n(
+      'Connect to BCH peers over I2P through the I2Pd package’s SAM bridge. Requires the I2Pd service; Knuth creates a destination and logs its .b32.i2p address when incoming I2P is enabled.',
     ),
     default: false,
   }),
