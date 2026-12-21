@@ -30,7 +30,7 @@ ARG KNUTH_VERSION=1.11.0
 # ZeroMQ notifications (#1182), coinbase-only-first templates (#1184), and the
 # RPC, chain and wallet fixes merged into the branch. Re-pin when upstream
 # releases them.
-ARG KNUTH_COMMIT=e33b62fefcab824c2027cccd61f13a250146cec8
+ARG KNUTH_COMMIT=6c811660e435d88e121a65a9dbbee5e308aaee01
 ARG CURRENCY=BCH
 # Compile jobs; unset uses every CPU. Local builds cap it through the
 # KTH_BUILD_JOBS environment variable (see buildArgs in the manifest).

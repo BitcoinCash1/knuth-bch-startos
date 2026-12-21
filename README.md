@@ -49,7 +49,7 @@ The node build follows the upstream recipe in
 [k-nuth/docker-images](https://github.com/k-nuth/docker-images) `kth/Dockerfile`, commit
 `8a75ca809d2cb8b25d13c8f58a8b8ea0fc8a5b56`, with its pinned GCC 16.2 toolchain and
 `rpc=jsonrpc` / `tests=False` Conan options (kth 1.6.0 and later need both), and builds
-the pinned integration commit `e33b62fefcab824c2027cccd61f13a250146cec8` of
+the pinned integration commit `6c811660e435d88e121a65a9dbbee5e308aaee01` of
 `CyberAshven/kth` (`start9/knuth-integration`). That commit carries current upstream
 master plus merged k-nuth/kth pull requests: BCH large-template push and the
 TemplateLimits cap (#879), Stratum V2 pool failover and route-latency (#1005), I2P SAM
@@ -255,7 +255,7 @@ current connectivity or synchronization.
 
 ## 12. Limitations and Differences
 
-1. **Built from an integration branch.** The `Dockerfile` builds pinned `CyberAshven/kth` commit `e33b62fefcab824c2027cccd61f13a250146cec8` with `sv2=True`, `socks5=True`, `i2p=True`, `neutrino=True`, `wallet=True` and `zmq=True`; it includes the merged k-nuth/kth features (SV2 large-template push and TemplateLimits, pool failover and route-latency, I2P, wallet stack, ZeroMQ and coinbase-only-first templates) before upstream releases them.
+1. **Built from an integration branch.** The `Dockerfile` builds pinned `CyberAshven/kth` commit `6c811660e435d88e121a65a9dbbee5e308aaee01` with `sv2=True`, `socks5=True`, `i2p=True`, `neutrino=True`, `wallet=True` and `zmq=True`; it includes the merged k-nuth/kth features (SV2 large-template push and TemplateLimits, pool failover and route-latency, I2P, wallet stack, ZeroMQ and coinbase-only-first templates) before upstream releases them.
 2. **The build supports SV2 Noise, Mining Protocol, Job Declaration, failover and route-latency selection.** The package UI exposes the Template Provider toggle (`sv2.enabled`, `sv2.bind`, `sv2.port`); additional `sv2.*` keys (including `sv2.jd.*`, `sv2.noise` and `sv2.mining.*`) can be set by hand and survive package writes, matching the fork build.
 3. **Synchronization requires JSON-RPC.** Native validated height/hash, fresh peer status, and tip time determine health. Raw block files and old log heights do not establish validation progress.
 4. **gRPC not exposed** in this package.
