@@ -11,33 +11,23 @@ import { NETWORKS, nodeIdentityFiles, rootDir } from '../utils'
 const ALLOW_DOWNGRADE = false
 
 export const current = VersionInfo.of({
-  version: '1.11.0:5',
+  version: '1.11.0:6',
   releaseNotes: {
-    en_US: `Rebuilding a network's blockchain no longer changes the node's Stratum V2 keys or, on test networks, its I2P address. The keys move out of the blockchain folder during this update, and backups keep them.
+    en_US: `Node Settings now calls this control Database Format. It chooses the internal database format and does not remove old blocks, even when you select Pruned. The size limit applies to the internal database, not to the block files.
 
-Other services no longer see an empty blockchain as synced after a rebuild. Peers added by hand to \`kth.cfg\` stay there when settings change. Turning on Tor Routing hides the Peer Interface, because Knuth accepts no inbound TCP peers in that mode. The Tor and I2P health checks now report an error when their service is missing or stopped. Health checks keep working after RPC credentials are deleted.
+To change the format, stop Knuth first. Run Rebuild Blockchain Database for an existing network database before using it with the new format.`,
+    es_ES: `Ajustes del nodo llama ahora a este control Formato de la base de datos. Elige el formato de la base de datos interna y no elimina bloques antiguos, aunque selecciones Podado. El límite de tamaño se aplica a la base de datos interna, no a los archivos de bloques.
 
-Node Settings no longer says that Full Indexed mode makes Fulcrum and BCH Explorer work. They look up transactions by ID alone, and Knuth has no transaction ID index.`,
-    es_ES: `Reconstruir la cadena de una red ya no cambia las claves Stratum V2 del nodo ni, en las redes de prueba, su dirección I2P. Esta actualización saca las claves de la carpeta de la cadena, y las copias de seguridad las conservan.
+Para cambiar el formato, detén Knuth primero. Ejecuta Reconstruir la base de datos de la cadena en una base de red existente antes de usarla con el formato nuevo.`,
+    de_DE: `Die Knoteneinstellungen nennen diese Steuerung jetzt Datenbankformat. Sie wählt das interne Datenbankformat und entfernt keine alten Blöcke, auch wenn Sie Gekürzt wählen. Das Größenlimit gilt für die interne Datenbank, nicht für die Blockdateien.
 
-Los demás servicios ya no ven una cadena vacía como sincronizada tras una reconstrucción. Los pares añadidos a mano en \`kth.cfg\` se conservan al cambiar los ajustes. Al activar el enrutamiento por Tor se oculta la interfaz de pares, porque Knuth no acepta pares TCP entrantes en ese modo. Las comprobaciones de Tor e I2P ahora muestran un error si su servicio falta o está detenido. Las comprobaciones de estado siguen funcionando tras eliminar las credenciales RPC.
+Stoppen Sie Knuth vor einem Formatwechsel. Führen Sie Blockchain-Datenbank neu aufbauen für eine bestehende Netzwerkdatenbank aus, bevor Sie sie mit dem neuen Format verwenden.`,
+    pl_PL: `Ustawienia węzła nazywają teraz to ustawienie Format bazy danych. Wybiera ono format wewnętrznej bazy danych i nie usuwa starych bloków, nawet po wybraniu Przycięty. Limit rozmiaru dotyczy wewnętrznej bazy danych, a nie plików bloków.
 
-Ajustes del nodo ya no dice que el modo de indexación completa haga funcionar Fulcrum y BCH Explorer. Ambos buscan transacciones solo por su ID, y Knuth no tiene un índice de ID de transacciones.`,
-    de_DE: `Der Neuaufbau der Blockchain eines Netzes ändert nicht mehr die Stratum-V2-Schlüssel des Knotens und in Testnetzen auch nicht mehr seine I2P-Adresse. Dieses Update verschiebt die Schlüssel aus dem Blockchain-Ordner, und Backups enthalten sie.
+Aby zmienić format, najpierw zatrzymaj Knuth. Uruchom Odbuduj bazę danych blockchaina dla istniejącej bazy sieci, zanim użyjesz jej w nowym formacie.`,
+    fr_FR: `Les paramètres du nœud appellent désormais ce réglage Format de la base de données. Il choisit le format de la base interne et ne supprime pas les anciens blocs, même si vous sélectionnez Élagué. La limite de taille s’applique à la base interne, pas aux fichiers de blocs.
 
-Andere Dienste sehen eine leere Blockchain nach einem Neuaufbau nicht mehr als synchronisiert. Von Hand in \`kth.cfg\` eingetragene Peers bleiben bei Änderungen der Einstellungen erhalten. Tor-Routing blendet die Peer-Schnittstelle aus, weil Knuth dann keine eingehenden TCP-Peers annimmt. Die Prüfungen für Tor und I2P melden jetzt einen Fehler, wenn der Dienst fehlt oder gestoppt ist. Die Zustandsprüfungen funktionieren auch nach dem Löschen der RPC-Zugangsdaten.
-
-Die Knoteneinstellungen behaupten nicht mehr, dass Fulcrum und BCH Explorer im vollständig indexierten Modus funktionieren. Beide suchen Transaktionen nur über ihre ID, und Knuth hat keinen Index für Transaktions-IDs.`,
-    pl_PL: `Odbudowa blockchaina danej sieci nie zmienia już kluczy Stratum V2 węzła ani, w sieciach testowych, jego adresu I2P. Ta aktualizacja przenosi klucze poza folder blockchaina, a kopie zapasowe je zachowują.
-
-Po odbudowie inne usługi nie uznają już pustego blockchaina za zsynchronizowany. Peery dodane ręcznie w \`kth.cfg\` pozostają po zmianie ustawień. Włączenie routingu przez Tor ukrywa interfejs peerów, ponieważ Knuth nie przyjmuje wtedy przychodzących połączeń TCP. Kontrole Tor i I2P zgłaszają teraz błąd, gdy usługi brakuje lub jest zatrzymana. Kontrole stanu działają także po usunięciu danych logowania RPC.
-
-Ustawienia węzła nie podają już, że Fulcrum i BCH Explorer działają w trybie pełnego indeksowania. Obie usługi szukają transakcji tylko po ID, a Knuth nie ma indeksu ID transakcji.`,
-    fr_FR: `Reconstruire la chaîne d’un réseau ne change plus les clés Stratum V2 du nœud ni, sur les réseaux de test, son adresse I2P. Cette mise à jour sort les clés du dossier de la chaîne, et les sauvegardes les conservent.
-
-Les autres services ne voient plus une chaîne vide comme synchronisée après une reconstruction. Les pairs ajoutés à la main dans \`kth.cfg\` sont conservés quand les réglages changent. Activer le routage Tor masque l’interface des pairs, car Knuth n’accepte alors aucun pair TCP entrant. Les contrôles Tor et I2P signalent désormais une erreur si leur service est absent ou arrêté. Les contrôles d’état fonctionnent toujours après la suppression des identifiants RPC.
-
-Les paramètres du nœud n’indiquent plus que Fulcrum et BCH Explorer fonctionnent en mode d’indexation complète. Ces services cherchent les transactions par leur seul identifiant, et Knuth n’a pas d’index des identifiants de transaction.`,
+Pour changer de format, arrêtez d’abord Knuth. Lancez Reconstruire la base de données de la chaîne pour une base réseau existante avant de l’utiliser avec le nouveau format.`,
   },
   migrations: {
     up: async () => {
