@@ -38,7 +38,7 @@ export const shape = z.looseObject({
   'net.hosts_file': z.string().catch('/data/peers.dat'),
   // Outbound SOCKS5 proxy (Tor), numeric IP:port. Absent disables proxying.
   'net.proxy': z.string().optional(),
-  'net.proxy_randomize': z.boolean().catch(true),
+  'net.proxy_randomize': z.boolean().catch(false),
   // I2P peers through the i2pd SAM bridge, numeric IP:port. Absent disables I2P.
   'net.i2psam': z.string().optional(),
   'net.i2p_accept_incoming': z.boolean().catch(true),
@@ -283,7 +283,7 @@ export const fullConfigSpec = sdk.InputSpec.of({
   torEnabled: sdk.Value.toggle({
     name: i18n('Tor Routing'),
     description: i18n(
-      'Route all outbound peer connections through the Tor package’s SOCKS5 proxy, with fresh credentials per connection for Tor stream isolation. Requires the Tor service; peer hostnames are resolved by Tor and a proxy failure never falls back to clearnet.',
+      'Route all outbound peer connections through the Tor package’s SOCKS5 proxy. Requires the Tor service; peer hostnames are resolved by Tor and a proxy failure never falls back to clearnet.',
     ),
     default: false,
   }),

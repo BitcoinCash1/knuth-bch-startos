@@ -96,7 +96,7 @@ use JSON-RPC (`getblocktemplatelight` / `submitblocklight`) do not need it.
 
 **Tor is optional.** Its dependency becomes active when Tor Routing is enabled.
 When it is on, all outbound peer connections go through the Tor package's SOCKS5
-proxy with stream isolation; Tor resolves peer hostnames and a proxy failure never
+proxy; Tor resolves peer hostnames and a proxy failure never
 falls back to clearnet. Inbound onion addresses are not exposed by this package.
 
 ## I2P

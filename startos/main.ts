@@ -127,10 +127,12 @@ export const main = sdk.setupMain(async ({ effects }) => {
   )
 
   // Tor Routing sends all outbound P2P through the SOCKS5 proxy. Absent proxy
-  // disables it; fresh credentials per connection isolate Tor streams.
+  // disables it. Connections share Tor circuits: Knuth dials 32 peers at a time,
+  // and with fresh credentials each dial needs its own circuit. That fills Tor's
+  // limit of 32 pending circuits with dead addresses, and no peer connects.
   await knuthConf.merge(effects, {
     'net.proxy': torEnabled ? torSocks : undefined,
-    'net.proxy_randomize': true,
+    'net.proxy_randomize': false,
   })
 
   // I2P Routing connects through the i2pd SAM bridge. Absent address disables

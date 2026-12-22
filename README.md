@@ -142,8 +142,10 @@ The Stratum V2 toggle (`sv2Enabled` in `store.json`, off by default) makes `main
 or `sv2.enabled=false` when it is off.
 
 Tor Routing (`torEnabled` in `store.json`) writes `net.proxy=<OS IP>:<Tor SOCKS port>`
-and `net.proxy_randomize=true` to `kth.cfg` on every start, and removes `net.proxy`
-when the toggle is off. The proxy host is numeric (kth requires `IP:port`) and the
+and `net.proxy_randomize=false` to `kth.cfg` on every start, and removes `net.proxy`
+when the toggle is off. Peer connections share Tor circuits: Knuth dials 32 peers at a
+time, and a separate circuit for each dial fills Tor's limit of 32 pending circuits, so
+no peer connects. The proxy host is numeric (kth requires `IP:port`) and the
 port comes from the Tor service bridge address.
 
 I2P Routing (`i2pEnabled` in `store.json`) writes `net.i2psam=<OS IP>:<I2Pd SAM port>`
@@ -233,7 +235,7 @@ current connectivity or synchronization.
 
 | Package | Optional | Purpose |
 |---|---|---|
-| `tor` | yes (optional) | Declared in the package manifest and activated as a running dependency when **Node Settings → Tor Routing** is enabled. All outbound peer traffic goes through its SOCKS5 proxy with stream isolation. |
+| `tor` | yes (optional) | Declared in the package manifest and activated as a running dependency when **Node Settings → Tor Routing** is enabled. All outbound peer traffic goes through its SOCKS5 proxy. |
 | `i2pd` | yes (optional) | Declared in the package manifest (`>=3.0.0:4`) and activated as a running dependency when **Node Settings → I2P Routing** is enabled. Knuth connects to the `i2pd` package's SAM bridge (`sam-multi`, port 7656) for I2P peers. |
 
 ---
