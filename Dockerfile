@@ -23,13 +23,12 @@ FROM --platform=linux/amd64 ${TOOLCHAIN} AS kth-build
 
 # kth release version WITHOUT the leading "v" (conan wants 1.3.0, not v1.3.0).
 ARG KNUTH_VERSION=1.11.0
-# The fork integration branch (CyberAshven/kth start9/knuth-integration) carries
-# current upstream master plus the reviewed k-nuth/kth pull requests: Stratum V2
-# large-template push and TemplateLimits cap (#879), SV2 pool failover and
-# route-latency (#1005), I2P SAM (#808/#1129), the wallet stack (#1087-#1091),
-# ZeroMQ notifications (#1182), coinbase-only-first templates (#1184), and the
-# RPC, chain and wallet fixes merged into the branch. Re-pin when upstream
-# releases them.
+# This is a fork, not a Knuth release: CyberAshven/kth start9/knuth-integration,
+# 4 upstream master commits past v1.11.0 plus 371 commits that upstream has not
+# merged. They come from k-nuth/kth pull requests that are still open; README.md
+# lists them.
+# They include changes to block validation (CHIP-2025-03, #1107-#1110). Re-pin
+# when upstream releases them.
 ARG KNUTH_COMMIT=6c811660e435d88e121a65a9dbbee5e308aaee01
 ARG CURRENCY=BCH
 # Compile jobs; unset uses every CPU. Local builds cap it through the
@@ -42,8 +41,7 @@ ARG KTH_BUILD_JOBS=
 # ConanCenter recipe requires Conan >= 2.25.
 RUN pip install --no-cache-dir --upgrade "conan>=2.25,<3" "kthbuild>=4,<5"
 
-# Build from the pinned fork integration commit so the merged features are in
-# the node before upstream releases them.
+# Build from the pinned fork commit. Upstream has not merged these features.
 RUN git init /src \
  && git -C /src remote add origin https://github.com/CyberAshven/kth.git \
  && git -C /src fetch --depth 1 origin "${KNUTH_COMMIT}" \

@@ -10,6 +10,11 @@
 > JSON-RPC (v1.3.0+), Tor and I2P dependencies, and test-network data isolation
 > under `/data/<network>/`.
 >
+> **This package runs a fork, not a Knuth release.** It builds
+> [`CyberAshven/kth`](https://github.com/CyberAshven/kth/tree/start9/knuth-integration),
+> which adds pull requests that Knuth has not merged. See
+> [Limitations and Differences](#12-limitations-and-differences).
+>
 > **Versioning:** the number before `:` is the upstream release; the number
 > after it is the StartOS package revision. The package manifest is the source
 > of truth for the installed version.
@@ -41,7 +46,7 @@
 | Field | Value |
 |---|---|
 | **Image ID** | `knuth` |
-| **Build** | `Dockerfile` builds the pinned Knuth integration branch with JSON-RPC, Stratum V2 (Template Provider, Noise, Mining, Job Declaration, failover and route-latency selection), SOCKS5 (Tor), I2P SAM, compact block filters (Neutrino), wallet/Electrum support and ZeroMQ, and copies its matching GCC runtime |
+| **Build** | `Dockerfile` builds a pinned commit of the `CyberAshven/kth` fork, which is not a Knuth release, with JSON-RPC, Stratum V2 (Template Provider, Noise, Mining, Job Declaration, failover and route-latency selection), SOCKS5 (Tor), I2P SAM, compact block filters (Neutrino), wallet/Electrum support and ZeroMQ, and copies its matching GCC runtime |
 | **Architectures** | Native `x86_64`; `aarch64` and `riscv64` use StartOS emulation of that image (`emulateMissing`). They are not native ARM or RISC-V builds. |
 | **Command** | `kth -c /data/kth.cfg --init_run --network <name>` |
 
@@ -50,12 +55,8 @@ The node build follows the upstream recipe in
 `8a75ca809d2cb8b25d13c8f58a8b8ea0fc8a5b56`, with its pinned GCC 16.2 toolchain and
 `rpc=jsonrpc` / `tests=False` Conan options (kth 1.6.0 and later need both), and builds
 the pinned integration commit `6c811660e435d88e121a65a9dbbee5e308aaee01` of
-`CyberAshven/kth` (`start9/knuth-integration`). That commit carries current upstream
-master plus merged k-nuth/kth pull requests: BCH large-template push and the
-TemplateLimits cap (#879), Stratum V2 pool failover and route-latency (#1005), I2P SAM
-(#808/#1129), the wallet stack (#1087–#1091), ZeroMQ notifications (#1182),
-coinbase-only-first templates (#1184), and the RPC, chain and wallet fixes merged into
-the branch. It is built with `sv2=True`, `socks5=True`, `i2p=True`, `neutrino=True`,
+`CyberAshven/kth` (`start9/knuth-integration`), described in
+[Limitations and Differences](#12-limitations-and-differences). It is built with `sv2=True`, `socks5=True`, `i2p=True`, `neutrino=True`,
 `wallet=True` and `zmq=True` (`wallet` requires `neutrino`). The build stage upgrades
 Conan to the newest 2.x release, as kth's own CI does (the pinned toolchain ships Conan
 2.24.0, and kth 1.5.0 pulls `openssl/4.1.0`, whose recipe requires Conan 2.25 or later).
@@ -259,7 +260,16 @@ current connectivity or synchronization.
 
 ## 12. Limitations and Differences
 
-1. **Built from an integration branch.** The `Dockerfile` builds pinned `CyberAshven/kth` commit `6c811660e435d88e121a65a9dbbee5e308aaee01` with `sv2=True`, `socks5=True`, `i2p=True`, `neutrino=True`, `wallet=True` and `zmq=True`; it includes the merged k-nuth/kth features (SV2 large-template push and TemplateLimits, pool failover and route-latency, I2P, wallet stack, ZeroMQ and coinbase-only-first templates) before upstream releases them.
+1. **The node is a fork with code that is not in any Knuth release.** The `Dockerfile` builds `CyberAshven/kth` commit `6c811660e435d88e121a65a9dbbee5e308aaee01`: Knuth `v1.11.0`, 4 later commits from upstream `master`, and 371 commits that upstream has not merged. They come from these `k-nuth/kth` pull requests, all still open on 2026-12-22. Some have changed since the commit was pinned:
+   - Stratum V2: #807, #817, #832, #834, #835, #879, #1005, #1184
+   - I2P: #808, #1129
+   - Wallet support and compact block filters: #1087–#1091, #1093, #1160–#1162
+   - JSON-RPC and mining RPC: #1007, #1009, #1083, #1169, #1181, #1183, #1185
+   - ZeroMQ notifications: #1182
+   - Header inclusion proofs: #805
+   - Block validation, parking and pruning rules for the CHIP-2025-03 one-minute-block upgrade: #1107–#1110. Mainnet has no activation date set for it.
+
+   The node still reports version 1.11.0.
 2. **The build supports SV2 Noise, Mining Protocol, Job Declaration, failover and route-latency selection.** The package UI exposes the Template Provider toggle (`sv2.enabled`, `sv2.bind`, `sv2.port`); additional `sv2.*` keys (including `sv2.jd.*`, `sv2.noise` and `sv2.mining.*`) can be set by hand and survive package writes, matching the fork build.
 3. **Synchronization requires JSON-RPC.** Native validated height/hash, fresh peer status, and tip time determine health. Raw block files and old log heights do not establish validation progress.
 4. **gRPC not exposed** in this package.
@@ -272,8 +282,7 @@ current connectivity or synchronization.
 
 ## 13. What Is Unchanged from Upstream
 
-- Consensus / P2P protocol from `k-nuth/kth`
-- Transaction relay and size policy from the pinned upstream release; this package adds no size cap or consensus rule
+- The package itself adds no patch, size cap, relay policy or consensus rule. What the fork changes is listed in [Limitations and Differences](#12-limitations-and-differences).
 - Config key names and `db_mode` values from v1.3.0
 - IPC/C-API and UTXOZ behavior
 
