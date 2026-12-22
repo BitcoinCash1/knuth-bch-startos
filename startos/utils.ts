@@ -76,7 +76,9 @@ export const nodeIdentityFiles = (network: Network) => {
       option: 'net.i2p_private_key_file',
       legacy: legacyI2pPath,
       path:
-        network === 'mainnet' ? legacyI2pPath : `${rootDir}/${i2pName}-${network}`,
+        network === 'mainnet'
+          ? legacyI2pPath
+          : `${rootDir}/${i2pName}-${network}`,
     },
     {
       feature: 'sv2',

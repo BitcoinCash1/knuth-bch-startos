@@ -243,18 +243,14 @@ export const fullConfigSpec = sdk.InputSpec.of({
   databaseMode: sdk.Value.select({
     name: i18n('Database Mode'),
     description: i18n(
-      'Controls the indexing level of the Knuth blockchain database. Full Indexed is required for Fulcrum and BCH Explorer to work.',
+      'Controls the indexing level of the Knuth blockchain database.',
     ),
-    warning: i18n(
-      'Switching from Full Indexed to Pruned will prevent Fulcrum and BCH Explorer from connecting.',
-    ),
+    warning: i18n('A pruned node cannot serve old blocks to other services.'),
     default: 'full',
     values: {
-      full: i18n('Full Indexed (required for Fulcrum and BCH Explorer)'),
+      full: i18n('Full Indexed (keeps every block)'),
       blocks: i18n('Blocks (standard node, no full tx index)'),
-      pruned: i18n(
-        'Pruned (saves disk space, incompatible with Fulcrum and BCH Explorer)',
-      ),
+      pruned: i18n('Pruned (saves disk space, removes old blocks)'),
     },
   }),
   dbMaxSize: sdk.Value.number({

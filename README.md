@@ -84,9 +84,9 @@ The SDK is pinned to `@start9labs/start-sdk` 5.0.1.
 | `rpc/rpc.json` (on `public`) | `rpc.json` file model | `network`, `fullySynced`, `rpcUser`, `rpcPassword`, copied from `store.json` |
 
 **`rpc/rpc.json`** is kept current by an init handler that watches `store.json`, so a
-network switch or a credential change reaches it at once. Dependents (Fulcrum BCH, BCH
-Explorer, the mining pools) mount `public` read-only to learn the chain and the RPC
-login, without access to `main`; its schema is the one Bitcoin Cash Node publishes.
+network switch or a credential change reaches it at once. A dependent mounts `public`
+read-only to learn the chain and the RPC login, without access to `main`; its schema is
+the one Bitcoin Cash Node publishes.
 `store.json` is unchanged, so dependents that still read it keep working.
 
 `kth.cfg` and `store.json` are modelled loosely: a key set by hand that the model does
@@ -108,7 +108,7 @@ misspelled key falls back to kth's default without an error.
 1. Seed `store.json` + `kth.cfg` (mainnet, RPC off, IPC/UTXOZ on, generated RPC creds).
 2. Launch `kth -c /data/kth.cfg --init_run --network mainnet`.
 3. Health: process liveness when RPC is off; native RPC + sync checks when RPC is on.
-4. Enable JSON-RPC in Node Settings for mining pools / Fulcrum / Explorer backends.
+4. Enable JSON-RPC in Node Settings for clients that read blocks or request block templates.
 
 An incompatible old database fails to open rather than being erased on start.
 The release notes identify when the user needs **Rebuild Blockchain Database**.
@@ -242,7 +242,7 @@ current connectivity or synchronization.
 |---|---|---|
 | `--init_run` | always | init chain then run |
 | `--network` | from store | v1.3.0 network select |
-| `db.db_mode` | `full` | indexed; required for Fulcrum/Explorer |
+| `db.db_mode` | `full` | keeps every block |
 | `rpc.enabled` | false | opt-in; credentials pre-generated |
 | `rpc.bind` | `::` | kth serves the per-network RPC port to dependent containers itself |
 | `net.hosts_file` | under `/data` | kth defaults to CWD `/` |
@@ -270,7 +270,7 @@ current connectivity or synchronization.
 4. **gRPC not exposed** in this package.
 5. **Tor and I2P routing are outbound-first.** Tor uses the SOCKS5 proxy (`net.proxy` / `net.proxy_randomize`) and inbound onion addresses are not exposed by this package. I2P uses the optional I2Pd package's SAM bridge (`net.i2psam`); knuth rejects a SAM address that is not a numeric IP and port.
 6. **Wallet and Electrum support are compiled in but not exposed as an interface.** `node.wallet_electrum` accepts loopback addresses only; set it in `kth.cfg` for on-host use, not on a pruning node. ZeroMQ notifications are exposed bridge-only (ports 28336/28337), not on the LAN.
-7. **JSON-RPC is kth's own.** Dependents talk to kth directly on the per-network RPC port. `getrawtransaction` requires a block hash for confirmed transactions, even in Full Indexed mode. After deleting RPC credentials, Knuth uses its local cookie for internal health checks.
+7. **JSON-RPC is kth's own.** Dependents talk to kth directly on the per-network RPC port. Supported clients read the chain by block hash or height, read the mempool, or request block templates (`getblocktemplate`, `getblocktemplatelight`). Knuth has no transaction ID index, so `getrawtransaction` requires a block hash for confirmed transactions, even in Full Indexed mode. Fulcrum and BCH Explorer look those up by ID alone and are not supported. After deleting RPC credentials, Knuth uses its local cookie for internal health checks.
 8. **Database compatibility.** Knuth 1.4.0 and later cannot reuse a 1.3.x UTXO-Z database, and 1.5.0 and later cannot reuse a 1.4.x database (LMDB 1.0). Rebuild before starting them; automatic version builds do not make future database formats compatible.
 
 ---

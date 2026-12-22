@@ -31,16 +31,16 @@ export const setInterfaces = sdk.setupInterfaces(async ({ effects }) => {
 
   // Knuth stops accepting inbound TCP peers when a proxy is set.
   if (!store?.torEnabled) {
-    const peerOrigin = await sdk.MultiHost.of(effects, peerInterfaceId).bindPort(
-      peerPort,
-      {
-        protocol: null,
-        transport: 'tcp',
-        preferredExternalPort: peerPort,
-        addSsl: null,
-        secure: { ssl: false },
-      },
-    )
+    const peerOrigin = await sdk.MultiHost.of(
+      effects,
+      peerInterfaceId,
+    ).bindPort(peerPort, {
+      protocol: null,
+      transport: 'tcp',
+      preferredExternalPort: peerPort,
+      addSsl: null,
+      secure: { ssl: false },
+    })
     const peer = sdk.createInterface(effects, {
       name: i18n('Peer Interface'),
       id: peerInterfaceId,

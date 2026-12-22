@@ -26,7 +26,7 @@ specific to this build.
 
 1. Start Knuth — Initial Block Download begins immediately on mainnet.
 2. Watch the **Dashboard** health checks — the same rows as BCHN / BCHD / Flowee: **RPC**, **Blockchain Sync** (percent), **Peer Connections**, **Tor** (optional), **I2P** (optional), **Clearnet**, plus **Stratum V2** and **ZeroMQ** when enabled.
-3. When you need RPC (pools, Fulcrum, Explorer): **Config → Node Settings → JSON-RPC Server**, then **Actions → RPC Credentials**.
+3. When a client needs RPC: **Config → Node Settings → JSON-RPC Server**, then **Actions → RPC Credentials**.
 
 ## JSON-RPC
 
@@ -43,21 +43,25 @@ refreshes the corresponding StartOS interface automatically.
 | chipnet  | 48333 | 48332 |
 | regtest  | 18444 | 18443 |
 
-Use the **Interfaces** tab for the RPC endpoint. To look up a confirmed
-transaction with `getrawtransaction`, the client must pass the block hash as
-well as the transaction ID, even in Full Indexed mode. gRPC is not exposed.
+Use the **Interfaces** tab for the RPC endpoint. gRPC is not exposed.
 
-Services on this server that use Knuth (Fulcrum BCH, BCH Explorer, the mining
-pools) read the selected network and the RPC username and password that Knuth
-publishes for them; they have no access to Knuth's own data. Changing the network
-or the RPC credentials reaches them automatically.
+RPC works for clients that read the chain by block hash or height, read the mempool,
+or request block templates for mining. Knuth has no transaction ID index: to look up a
+confirmed transaction with `getrawtransaction`, the client must pass the block hash as
+well as the transaction ID, even in Full Indexed mode. **Fulcrum and BCH Explorer look
+up transactions by ID alone, so they cannot use Knuth as their node.** Use Bitcoin Cash
+Node or another supported node for them.
+
+A service on this server that uses Knuth reads the selected network and the RPC
+username and password that Knuth publishes for it; it has no access to Knuth's own
+data. Changing the network or the RPC credentials reaches it automatically.
 
 ## Configuration
 
 - **Network** — mainnet (default), testnet3, testnet4, scalenet, chipnet, regtest. Switches data directory, P2P port, and RPC port; node restarts automatically. Mainnet data is kept separately when you leave and return.
 - **Node Settings** — database mode (`full` / `blocks` / `pruned`), connections, logging, JSON-RPC, Stratum V2 Template Provider, ZeroMQ Notifications, UTXO-Z, IPC, Tor, I2P.
 
-`full` database mode is required for Fulcrum and BCH Explorer.
+`full` database mode keeps every block. A pruned node cannot serve old blocks.
 
 ## Stratum V2
 
