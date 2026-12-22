@@ -31,6 +31,7 @@ class UpdateVersionTest(unittest.TestCase):
         # starting version so these tests survive a later upstream bump.
         current = re.sub(rb"(version:\s*)'[^']+'", rb"\g<1>'1.3.0:6'", SHIPPED_CURRENT, count=1)
         image = re.sub(rb"(?m)^ARG KNUTH_VERSION=[^\r\n]+", b"ARG KNUTH_VERSION=1.3.0", SHIPPED_DOCKERFILE, count=1)
+        image = re.sub(rb"(?m)^ARG KNUTH_COMMIT=[^\r\n]+\r?\n", b"", image)
         self.current_path.write_bytes(current)
         self.image_path.write_bytes(image)
 
@@ -203,6 +204,21 @@ class UpdateVersionTest(unittest.TestCase):
         ])
         self.assertIn(b"version: '1.4.0:0'", self.current_path.read_bytes())
         self.assertIn(b"ARG KNUTH_VERSION=1.4.0", self.image_path.read_bytes())
+
+    def test_wrapper_refuses_a_bump_while_the_commit_is_pinned(self):
+        self.image_path.write_bytes(self.image_path.read_bytes() + b"\nARG KNUTH_COMMIT=" + b"a" * 40 + b"\n")
+        before = self.snapshot()
+        result, calls = self.run_wrapper("v1.4.0")
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("KNUTH_COMMIT", result.stderr)
+        self.assertEqual(calls, [])
+        self.assertEqual(self.snapshot(), before)
+
+    def test_wrapper_same_upstream_passes_while_the_commit_is_pinned(self):
+        self.image_path.write_bytes(self.image_path.read_bytes() + b"\nARG KNUTH_COMMIT=" + b"a" * 40 + b"\n")
+        result, calls = self.run_wrapper("v1.3.0")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(calls, [])
 
     def test_wrapper_same_upstream_never_calls_git(self):
         before = self.snapshot()
