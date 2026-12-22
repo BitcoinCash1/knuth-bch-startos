@@ -1,3 +1,4 @@
+import { utils } from '@start9labs/start-sdk'
 import { sdk } from './sdk'
 import {
   rootDir,
@@ -38,29 +39,37 @@ export const main = sdk.setupMain(async ({ effects }) => {
   const ipcEnabled = store?.ipcEnabled ?? true
   const sv2Enabled = store?.sv2Enabled ?? false
 
-  // Tor SOCKS and I2P SAM over their bridges. The bridge address only changes
-  // when the dependency's binding does; with the fallback port it stays
-  // constant across install/update/uninstall. kth requires a numeric proxy
-  // host, so the host comes from the OS IP and only the port from the bridge.
+  // Tor SOCKS and I2P SAM over their bridges. kth requires a numeric proxy
+  // host, so the host is the OS IP and only the port comes from the bridge
+  // address. Watch the port alone: the bridge host can differ between the
+  // dependency's binding and the fallback, and that must not restart Knuth.
   const osIp = await sdk.getOsIp(effects)
-  const torBridge = await sdk.host
-    .getBridgeAddress(effects, {
-      packageId: 'tor',
-      hostId: socksHostId,
-      internalPort: socksPort,
-      fallbackPort: socksPort,
-    })
-    .const()
-  const torSocks = `${osIp}:${new URL(`socks5://${torBridge}`).port}`
-  const i2pBridge = await sdk.host
-    .getBridgeAddress(effects, {
-      packageId: 'i2pd',
-      hostId: samHostId,
-      internalPort: samPort,
-      fallbackPort: samPort,
-    })
-    .const()
-  const i2pSam = `${osIp}:${new URL(`tcp://${i2pBridge}`).port}`
+  const torPort = await utils.Watchable.combine(
+    effects,
+    [
+      sdk.host.getBridgeAddress(effects, {
+        packageId: 'tor',
+        hostId: socksHostId,
+        internalPort: socksPort,
+        fallbackPort: socksPort,
+      }),
+    ],
+    ([address]) => new URL(`socks5://${address}`).port,
+  ).const()
+  const torSocks = `${osIp}:${torPort}`
+  const i2pPort = await utils.Watchable.combine(
+    effects,
+    [
+      sdk.host.getBridgeAddress(effects, {
+        packageId: 'i2pd',
+        hostId: samHostId,
+        internalPort: samPort,
+        fallbackPort: samPort,
+      }),
+    ],
+    ([address]) => new URL(`tcp://${address}`).port,
+  ).const()
+  const i2pSam = `${osIp}:${i2pPort}`
 
   let torInstalled = false
   let torRunning = false
@@ -118,10 +127,12 @@ export const main = sdk.setupMain(async ({ effects }) => {
   )
 
   // Tor Routing sends all outbound P2P through the SOCKS5 proxy. Absent proxy
-  // disables it; fresh credentials per connection isolate Tor streams.
+  // disables it. Connections share Tor circuits: Knuth dials 32 peers at a time,
+  // and with fresh credentials each dial needs its own circuit. That fills Tor's
+  // limit of 32 pending circuits with dead addresses, and no peer connects.
   await knuthConf.merge(effects, {
     'net.proxy': torEnabled ? torSocks : undefined,
-    'net.proxy_randomize': true,
+    'net.proxy_randomize': false,
   })
 
   // I2P Routing connects through the i2pd SAM bridge. Absent address disables

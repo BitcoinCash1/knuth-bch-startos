@@ -61,7 +61,7 @@ const dict = {
   'UTXOZ Capability': 58,
   'Expose UTXOZ support capability for compatibility checks in dependent services.': 59,
   'Tor Routing': 60,
-  'Route all outbound peer connections through the Tor package’s SOCKS5 proxy, with fresh credentials per connection for Tor stream isolation. Requires the Tor service; peer hostnames are resolved by Tor and a proxy failure never falls back to clearnet.': 61,
+  'Route all outbound peer connections through the Tor package’s SOCKS5 proxy. Requires the Tor service; peer hostnames are resolved by Tor and a proxy failure never falls back to clearnet.': 61,
   // actions/config/autoconfig.ts
   'Auto-Configure': 62,
   'Automatically configure Knuth for the needs of another service': 63,
