@@ -11,7 +11,7 @@ what is specific to running it on StartOS once it is installed.
 
 ## What you get on StartOS
 
-- The upstream **Knuth Bitcoin Cash node** with its original consensus and relay policy
+- The **Knuth Bitcoin Cash node**, built from a fork with code that is **not yet in a Knuth release** (see [Limitations](#limitations))
 - **P2P** (port follows the selected network)
 - Optional **JSON-RPC**, served by Knuth itself
 - The same multi-network layout as BCHN / BCHD / Flowee: mainnet under `/data/blockchain`, testnets under `/data/<network>/`
@@ -143,8 +143,12 @@ on a pruned node). It is not exposed as a StartOS interface.
   signature validation.
 - JSON-RPC is served by Knuth itself, with no proxy. A method the Knuth release
   does not implement returns Knuth's own error.
-- Knuth is built from the project integration fork commit (SV2 large-template,
-  failover, I2P, wallet and ZeroMQ features) while reporting upstream version 1.11.0.
+- **This node runs code that is not in a Knuth release.** It is built from the
+  [CyberAshven/kth](https://github.com/CyberAshven/kth/tree/start9/knuth-integration)
+  fork: Knuth 1.11.0 plus pull requests that Knuth has not merged. They add the I2P,
+  ZeroMQ, wallet and larger Stratum V2 features, and they change block validation for
+  the CHIP-2025-03 one-minute-block upgrade, which has no activation date on mainnet.
+  The node still reports version 1.11.0.
 - Wallet/Electrum support is loopback-only inside the container; I2P requires the
   I2Pd package, and ZeroMQ is bridge-only for other services on this server.
 - Blockchain data is not included in StartOS backups — after restore the node re-syncs.
@@ -153,8 +157,8 @@ on a pruned node). It is not exposed as a StartOS interface.
 
 The BitcoinCash1 repository checks new stable upstream releases daily. A new
 version must pass a binary-version check and a running JSON-RPC check before its
-package version is updated and a release build is requested. The package keeps
-upstream node behavior and adds no transaction-size rule.
+package version is updated and a release build is requested. The package
+itself adds no transaction-size rule.
 
 Maintainers can build a sideload package from **Actions → Build → Run workflow**.
 Choose the branch and architecture target, then download its `.s9pk` and
