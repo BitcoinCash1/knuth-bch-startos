@@ -202,7 +202,9 @@ matching BCHN's ZMQ exposure.
 ## 8. Backups and Restore
 
 **Backed up:** `kth.cfg`, `store.json` (credentials, flags). The `public` volume is not
-backed up: it is rewritten from `store.json` on every init, restore included.
+backed up: it is rewritten from `store.json` on every init, restore included. The
+stored sync status is cleared on restore, so dependent services see the node as
+unsynced until it has caught up.
 
 **Excluded:** chain dirs (`/blockchain`, testnet subdirs), `peers.dat`, logs.
 

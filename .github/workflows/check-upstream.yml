@@ -27,10 +27,11 @@ jobs:
           if [ -z "$LATEST" ]; then echo "Could not fetch upstream version"; exit 0; fi
 
           CURRENT=$(grep -E '^ARG KNUTH_VERSION=' Dockerfile | cut -d= -f2)
-          if [ "$LATEST" = "$CURRENT" ]; then echo "Already at $LATEST — no update"; exit 0; fi
+          if [ "${LATEST#v}" = "${CURRENT#v}" ]; then echo "Already at $LATEST — no update"; exit 0; fi
 
           echo "Updating $CURRENT -> $LATEST"
+          BEFORE=$(git rev-parse HEAD)
           bash scripts/auto-bump.sh "$LATEST"
           # GITHUB_TOKEN pushes do not start Tag and Release.
-          gh workflow run tagAndRelease.yml
+          if [ "$(git rev-parse HEAD)" != "$BEFORE" ]; then gh workflow run tagAndRelease.yml; fi
         shell: bash
