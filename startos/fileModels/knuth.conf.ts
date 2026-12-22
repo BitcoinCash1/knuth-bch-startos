@@ -2,9 +2,43 @@ import { FileHelper, z } from '@start9labs/start-sdk'
 import { sdk } from '../sdk'
 import { i18n } from '../i18n'
 
-const iniNumber = z
+export const iniNumber = z
   .union([z.string().transform(Number), z.number()])
   .pipe(z.number().finite())
+
+const iniList = z
+  .union([z.string().transform((value) => [value]), z.array(z.string())])
+  .catch([])
+
+function flattenSections(
+  data: Record<string, unknown>,
+  prefix = '',
+): Record<string, unknown> {
+  return Object.fromEntries(
+    Object.entries(data).flatMap(([key, value]): [string, unknown][] => {
+      const name = prefix + key
+      if (Array.isArray(value) && value.length === 1) return [[name, value[0]]]
+      if (value && typeof value === 'object' && !Array.isArray(value)) {
+        return Object.entries(
+          flattenSections(value as Record<string, unknown>, `${name}.`),
+        )
+      }
+      return [[name, value]]
+    }),
+  )
+}
+
+// Knuth uses repeated keys without brackets and treats sections as prefixes.
+export function knuthIni<A extends Record<string, unknown>>(
+  schema: z.ZodType<A>,
+) {
+  return FileHelper.ini(
+    { base: sdk.volumes.main, subpath: 'kth.cfg' },
+    schema,
+    { bracketedArray: false },
+    { onRead: flattenSections, onWrite: (values) => values },
+  )
+}
 
 // Key names follow kth v1.3.0 (k-nuth/kth#515 shortened them: network.* -> net.*,
 // database.* -> db.*, blockchain.* -> chain.*, and relay_transactions moved to
@@ -77,12 +111,10 @@ export const shape = z.looseObject({
   'net.use_ipv6': z.boolean().catch(true),
   // Advertised public address. Endpoint-valued — omit rather than write blank.
   'net.self': z.string().optional(),
-  // List-valued options. kth accepts these repeated; FileHelper.ini round-trips
-  // arrays, and an empty array simply writes no entry.
-  'net.peer': z.array(z.string()).catch([]),
-  'net.seed': z.array(z.string()).catch([]),
-  'net.blacklist': z.array(z.string()).catch([]),
-  'net.user_agent_blacklist': z.array(z.string()).catch([]),
+  'net.peer': iniList,
+  'net.seed': iniList,
+  'net.blacklist': iniList,
+  'net.user_agent_blacklist': iniList,
 
   // [chain]
   'chain.cores': iniNumber.catch(0),
@@ -90,7 +122,7 @@ export const shape = z.looseObject({
   'chain.reorganization_limit': iniNumber.catch(256),
   'chain.gbt_template_refresh_seconds': iniNumber.catch(5),
   'chain.fix_checkpoints': z.boolean().catch(true),
-  'chain.checkpoint': z.array(z.string()).catch([]),
+  'chain.checkpoint': iniList,
 
   // [fork] — consensus activation parameters. Deliberately NOT exposed in any
   // action: kth derives correct values per network, and overriding them would
@@ -169,13 +201,7 @@ export const shape = z.looseObject({
   'zmq.pubrawtxhwm': iniNumber.optional(),
 })
 
-export const knuthConf = FileHelper.ini(
-  {
-    base: sdk.volumes.main,
-    subpath: 'kth.cfg',
-  },
-  shape,
-)
+export const knuthConf = knuthIni(shape)
 
 // Config spec for user-facing settings
 export const fullConfigSpec = sdk.InputSpec.of({
@@ -217,18 +243,14 @@ export const fullConfigSpec = sdk.InputSpec.of({
   databaseMode: sdk.Value.select({
     name: i18n('Database Mode'),
     description: i18n(
-      'Controls the indexing level of the Knuth blockchain database. Full Indexed is required for Fulcrum and BCH Explorer to work.',
+      'Controls the indexing level of the Knuth blockchain database.',
     ),
-    warning: i18n(
-      'Switching from Full Indexed to Pruned will prevent Fulcrum and BCH Explorer from connecting.',
-    ),
+    warning: i18n('A pruned node cannot serve old blocks to other services.'),
     default: 'full',
     values: {
-      full: i18n('Full Indexed (required for Fulcrum and BCH Explorer)'),
+      full: i18n('Full Indexed (keeps every block)'),
       blocks: i18n('Blocks (standard node, no full tx index)'),
-      pruned: i18n(
-        'Pruned (saves disk space, incompatible with Fulcrum and BCH Explorer)',
-      ),
+      pruned: i18n('Pruned (saves disk space, removes old blocks)'),
     },
   }),
   dbMaxSize: sdk.Value.number({
@@ -283,7 +305,7 @@ export const fullConfigSpec = sdk.InputSpec.of({
   torEnabled: sdk.Value.toggle({
     name: i18n('Tor Routing'),
     description: i18n(
-      'Route all outbound peer connections through the Tor package’s SOCKS5 proxy. Requires the Tor service; peer hostnames are resolved by Tor and a proxy failure never falls back to clearnet.',
+      'Route outbound IP and onion peers through Tor without a direct fallback. Inbound TCP peers are disabled. I2P peers use I2Pd separately.',
     ),
     default: false,
   }),

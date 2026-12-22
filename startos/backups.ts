@@ -1,4 +1,4 @@
-import { storeJson } from './fileModels/store.json'
+import { resetChainSync } from './fileModels/store.json'
 import { sdk } from './sdk'
 
 export const { createBackup, restoreInit } = sdk.setupBackups(async () =>
@@ -15,11 +15,10 @@ export const { createBackup, restoreInit } = sdk.setupBackups(async () =>
         '/peers.dat',
         '/debug.log',
         '/error.log',
+        '/.cookie',
       ],
     })
-    // store.json comes back without the chain it describes, and init publishes
-    // fullySynced to dependents before the node has synced again.
     .setPostRestore(async (effects) => {
-      await storeJson.merge(effects, { fullySynced: false })
+      await resetChainSync(effects)
     }),
 )

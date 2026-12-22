@@ -13,11 +13,43 @@ require.extensions['.ts'] = (module, filename) => {
   module._compile(outputText, filename)
 }
 
-const { shape } = require('../startos/fileModels/knuth.conf.ts')
+const { knuthConf, shape } = require('../startos/fileModels/knuth.conf.ts')
+const { NETWORKS, networkDbDir, nodeIdentityFiles } = require('../startos/utils.ts')
 const {
   sigopFeeAfterUpdate,
   dustThresholdAfterUpdate,
 } = require('../startos/versions/v1.9.0.1.ts')
+
+test('Knuth peer lists survive config writes with or without a section', () => {
+  for (const [raw, expected] of [
+    ['net.peer=example.org:8333\n', ['example.org:8333']],
+    ['[net]\npeer=example.org:8333\npeer=example.net:8333\n', ['example.org:8333', 'example.net:8333']],
+  ]) {
+    const conf = knuthConf.validate(knuthConf.readData(raw))
+    assert.deepEqual(conf['net.peer'], expected)
+    const lines = knuthConf.writeData(conf).split('\n').filter((line) => line.startsWith('net.peer'))
+    assert.deepEqual(lines, expected.map((peer) => `net.peer=${peer}`))
+  }
+})
+
+test('rewriting managed settings does not retain a conflicting section', () => {
+  const conf = knuthConf.validate(knuthConf.readData('[rpc]\nport=18332\n[sv2]\nport=8442\nnoise=true\n'))
+  assert.equal(conf['rpc.port'], 18332)
+  assert.equal(conf['sv2.port'], 8442)
+  const raw = knuthConf.writeData({ ...conf, 'rpc.port': 48332 })
+  assert.equal(knuthConf.validate(knuthConf.readData(raw))['sv2.noise'], true)
+  assert.deepEqual(raw.split('\n').filter((line) => line.startsWith('rpc.port')), ['rpc.port=48332'])
+})
+
+test('default I2P and Stratum V2 identities are per-network and outside chain directories', () => {
+  const identities = NETWORKS.flatMap((network) => nodeIdentityFiles(network).map(({ path }) => path))
+  assert.equal(new Set(identities).size, identities.length)
+  for (const network of NETWORKS) {
+    for (const path of identities) {
+      assert.ok(!path.startsWith(`${networkDbDir(network)}/`))
+    }
+  }
+})
 
 test('numeric INI values retain ordinary finite values', () => {
   const parsed = shape.parse({

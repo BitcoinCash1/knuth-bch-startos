@@ -34,13 +34,13 @@ export const i2pdDescription = {
 
 export const torDescription = {
   en_US:
-    'Optional Tor package integration. When Tor Routing is on, all outbound peer traffic is sent through the Tor package’s SOCKS5 proxy.',
+    'Optional Tor integration. When enabled, outbound IP and onion peer connections use the Tor SOCKS5 proxy. I2P connections use a separate bridge.',
   es_ES:
-    'Integración opcional con el paquete Tor. Cuando el enrutamiento por Tor está activado, todo el tráfico saliente con pares se envía a través del proxy SOCKS5 del paquete Tor.',
+    'Integración opcional con Tor. Cuando está activada, las conexiones salientes a pares IP y onion usan el proxy SOCKS5 de Tor. Las conexiones I2P usan un puente distinto.',
   de_DE:
-    'Optionale Integration des Tor-Pakets. Wenn Tor-Routing aktiviert ist, wird der gesamte ausgehende Peer-Verkehr über den SOCKS5-Proxy des Tor-Pakets geleitet.',
+    'Optionale Tor-Integration. Wenn sie aktiv ist, laufen ausgehende IP- und Onion-Peer-Verbindungen über den Tor-SOCKS5-Proxy. I2P nutzt eine eigene Brücke.',
   pl_PL:
-    'Opcjonalna integracja z pakietem Tor. Gdy routing przez Tor jest włączony, cały wychodzący ruch do peerów jest wysyłany przez proxy SOCKS5 pakietu Tor.',
+    'Opcjonalna integracja z Torem. Po jej włączeniu wychodzące połączenia z peerami IP i onion używają proxy SOCKS5 Tora. I2P korzysta z osobnego mostu.',
   fr_FR:
-    'Intégration facultative du paquet Tor. Lorsque le routage Tor est activé, tout le trafic sortant vers les pairs passe par le proxy SOCKS5 du paquet Tor.',
+    'Intégration Tor facultative. Lorsqu’elle est activée, les connexions sortantes vers les pairs IP et onion utilisent le proxy SOCKS5 de Tor. I2P utilise un pont distinct.',
 }

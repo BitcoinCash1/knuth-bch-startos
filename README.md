@@ -15,9 +15,8 @@
 > which adds pull requests that Knuth has not merged. See
 > [Limitations and Differences](#12-limitations-and-differences).
 >
-> **Versioning:** the number before `:` is the upstream release; the number
-> after it is the StartOS package revision. The package manifest is the source
-> of truth for the installed version.
+> The number before `:` is the upstream version reported by the binary, not
+> its exact source. `KNUTH_COMMIT` in `Dockerfile` pins the source.
 
 ---
 
@@ -56,7 +55,8 @@ The node build follows the upstream recipe in
 `rpc=jsonrpc` / `tests=False` Conan options (kth 1.6.0 and later need both), and builds
 the pinned integration commit `6c811660e435d88e121a65a9dbbee5e308aaee01` of
 `CyberAshven/kth` (`start9/knuth-integration`), described in
-[Limitations and Differences](#12-limitations-and-differences). It is built with `sv2=True`, `socks5=True`, `i2p=True`, `neutrino=True`,
+[Limitations and Differences](#12-limitations-and-differences). It is built
+with `sv2=True`, `socks5=True`, `i2p=True`, `neutrino=True`,
 `wallet=True` and `zmq=True` (`wallet` requires `neutrino`). The build stage upgrades
 Conan to the newest 2.x release, as kth's own CI does (the pinned toolchain ships Conan
 2.24.0, and kth 1.5.0 pulls `openssl/4.1.0`, whose recipe requires Conan 2.25 or later).
@@ -84,9 +84,9 @@ The SDK is pinned to `@start9labs/start-sdk` 5.0.1.
 | `rpc/rpc.json` (on `public`) | `rpc.json` file model | `network`, `fullySynced`, `rpcUser`, `rpcPassword`, copied from `store.json` |
 
 **`rpc/rpc.json`** is kept current by an init handler that watches `store.json`, so a
-network switch or a credential change reaches it at once. Dependents (Fulcrum BCH, BCH
-Explorer, the mining pools) mount `public` read-only to learn the chain and the RPC
-login, without access to `main`; its schema is the one Bitcoin Cash Node publishes.
+network switch or a credential change reaches it at once. A dependent mounts `public`
+read-only to learn the chain and the RPC login, without access to `main`; its schema is
+the one Bitcoin Cash Node publishes.
 `store.json` is unchanged, so dependents that still read it keep working.
 
 `kth.cfg` and `store.json` are modelled loosely: a key set by hand that the model does
@@ -108,7 +108,7 @@ misspelled key falls back to kth's default without an error.
 1. Seed `store.json` + `kth.cfg` (mainnet, RPC off, IPC/UTXOZ on, generated RPC creds).
 2. Launch `kth -c /data/kth.cfg --init_run --network mainnet`.
 3. Health: process liveness when RPC is off; native RPC + sync checks when RPC is on.
-4. Enable JSON-RPC in Node Settings for mining pools / Fulcrum / Explorer backends.
+4. Enable JSON-RPC in Node Settings for clients that read blocks or request block templates.
 
 **Upgrading from 1.4.x or older requires fresh chain data.** The UTXO-Z
 database format changed in 1.4.0, and 1.5.0 moved kth to LMDB 1.0, which cannot
@@ -147,25 +147,27 @@ and `net.proxy_randomize=false` to `kth.cfg` on every start, and removes `net.pr
 when the toggle is off. Peer connections share Tor circuits: Knuth dials 32 peers at a
 time, and a separate circuit for each dial fills Tor's limit of 32 pending circuits, so
 no peer connects. The proxy host is numeric (kth requires `IP:port`) and the
-port comes from the Tor service bridge address.
+port comes from the Tor service bridge address. Knuth disables inbound TCP in
+this mode; the package hides the Peer Interface until Tor Routing is off again.
 
 I2P Routing (`i2pEnabled` in `store.json`) writes `net.i2psam=<OS IP>:<I2Pd SAM port>`
-to `kth.cfg` on every start, and removes `net.i2psam` when the toggle is off. The
-numeric host is the OS IP and the port comes from the I2Pd package's SAM bridge
-(`sam-multi`, port 7656). `net.i2p_accept_incoming` defaults to true in kth, so the
+to `kth.cfg` when the I2Pd SAM binding is available, and omits it when the toggle
+is off or the binding is absent. The port comes from `sam-multi` (internal port
+7656), not a fixed external port. `net.i2p_accept_incoming` defaults to true, so the
 node creates a destination and logs its `.b32.i2p` address on first connection.
 
 ZeroMQ Notifications (`zmqEnabled` in `store.json`, off by default) writes
-`zmq.pubhashblock`/`zmq.pubrawblock` for bridge port 28336 and
-`zmq.pubhashtx`/`zmq.pubrawtx` for bridge port 28337, and removes those keys when the
-toggle is off. The ports are exported bridge-only, never on the LAN.
+`zmq.pubhashblock`/`zmq.pubrawblock` for internal TCP port 28336 and
+`zmq.pubhashtx`/`zmq.pubrawtx` for 28337, and removes those keys when the toggle
+is off. Resolve the bridge address for the `zmq` and `zmq-tx` hosts to get the
+assigned ports. Neither binding has a LAN interface.
 
 The wallet support compiled into the node can be enabled by hand in `kth.cfg` with
 `node.wallet_electrum = 127.0.0.1:<port>` (loopback only; refused on a pruned node).
 It is not exposed by a package interface because kth refuses non-loopback listen
 addresses.
 
-Interfaces are refreshed when the selected network, RPC toggle, or RPC username
+Interfaces are refreshed when the selected network or an interface setting
 changes. New RPC passwords use the operating system's cryptographic random
 source. Existing credentials remain stable until the credential action rotates them.
 Malformed or non-finite numeric config values use their declared defaults.
@@ -176,14 +178,11 @@ Malformed or non-finite numeric config values use their declared defaults.
 
 | Interface | Port (mainnet) | Purpose | Condition |
 |---|---|---|---|
-| Peer | 8333 | P2P | Always |
+| Peer | 8333 | P2P | When Tor Routing is off |
 | JSON-RPC | 8332 | API | When `rpcEnabled` |
-| Stratum V2 Template Provider (`sv2`) | 3335 (every network) | Template Distribution Protocol, unencrypted | When `sv2Enabled` |
+| Stratum V2 Template Provider (`sv2`) | 3335 (every network) | Template Distribution Protocol, unencrypted by default | When `sv2Enabled` |
 
 Per-network peer/RPC ports match the shared BitcoinCash1 table (see Quick Reference).
-When ZeroMQ Notifications is on, the node also listens on 28336 (block topics) and
-28337 (transaction topics). Those ports are bridge-only, with no StartOS interface,
-matching BCHN's ZMQ exposure.
 
 ---
 
@@ -204,12 +203,14 @@ matching BCHN's ZMQ exposure.
 
 ## 8. Backups and Restore
 
-**Backed up:** `kth.cfg`, `store.json` (credentials, flags). The `public` volume is not
-backed up: it is rewritten from `store.json` on every init, restore included. The
-stored sync status is cleared on restore, so dependent services see the node as
-unsynced until it has caught up.
+**Backed up:** the `main` volume holds `kth.cfg`, `store.json`, and the default
+I2P and Stratum V2 key files for each network. The defaults live outside the
+chain directories and survive rebuilds too. Keep custom key and certificate
+paths outside those directories. The `public` volume is regenerated from
+`store.json` after restore.
 
-**Excluded:** chain dirs (`/blockchain`, testnet subdirs), `peers.dat`, logs.
+**Excluded:** chain directories, `peers.dat`, logs, and the temporary RPC cookie.
+Restoring or deleting the selected chain clears its stored sync flag.
 
 ---
 
@@ -221,10 +222,10 @@ unsynced until it has caught up.
 | **Blockchain Sync** | Always | Native `getblockchaininfo` validated height/hash; any gap behind headers stays loading. On public networks, a current positive peer count and readable recent tip are also required. A tip older than 3 hours (24 hours on scalenet) stays loading. Regtest has no peer or tip-age requirement. With RPC off or unreadable, sync is unverifiable and stays loading. |
 | **Peer Connections** | Always | Knuth `Peers: n/m` status log, accepted only when its timestamp is less than 2 minutes old; missing or stale status stays loading. |
 | **Tor** | Always | Optional — when Tor Routing is on, reports whether the Tor service is installed and running; outbound peer traffic uses its SOCKS5 proxy |
-| **I2P** | Always | Optional — when I2P Routing is on, reports whether the I2Pd service is installed and running; peer traffic can use its SAM bridge |
-| **Clearnet** | Always | Outbound unless a public address is published |
-| **Stratum V2** | Always | Disabled while the toggle is off; otherwise success once a socket listens on 3335 (`/proc/net/tcp`) |
-| **ZeroMQ** | Always | Disabled while the toggle is off; otherwise success once sockets listen on bridge ports 28336 and 28337 (`/proc/net/tcp`) |
+| **I2P** | Always | Optional — checks whether I2Pd is running and advertises its SAM binding; this does not prove that a peer connected |
+| **Clearnet** | Always | Disabled under Tor Routing; otherwise outbound unless a public address is published |
+| **Stratum V2** | Always | Disabled while the toggle is off; otherwise success once a socket listens on 3335 |
+| **ZeroMQ** | Always | Disabled while the toggle is off; otherwise success once sockets listen on internal ports 28336 and 28337 |
 | **UTXO-Z Storage** / **IPC / C-API** | Always | Knuth-specific capability rows |
 
 The stored `fullySynced` flag records a successful check and is not proof of
@@ -236,7 +237,7 @@ current connectivity or synchronization.
 
 | Package | Optional | Purpose |
 |---|---|---|
-| `tor` | yes (optional) | Declared in the package manifest and activated as a running dependency when **Node Settings → Tor Routing** is enabled. All outbound peer traffic goes through its SOCKS5 proxy. |
+| `tor` | yes (optional) | Declared in the package manifest and activated as a running dependency when **Node Settings → Tor Routing** is enabled. Outbound IP and onion peers use its SOCKS5 proxy; I2P uses SAM separately. |
 | `i2pd` | yes (optional) | Declared in the package manifest (`>=3.0.0:4`) and activated as a running dependency when **Node Settings → I2P Routing** is enabled. Knuth connects to the `i2pd` package's SAM bridge (`sam-multi`, port 7656) for I2P peers. |
 
 ---
@@ -247,13 +248,13 @@ current connectivity or synchronization.
 |---|---|---|
 | `--init_run` | always | init chain then run |
 | `--network` | from store | v1.3.0 network select |
-| `db.db_mode` | `full` | indexed; required for Fulcrum/Explorer |
+| `db.db_mode` | `full` | keeps every block |
 | `rpc.enabled` | false | opt-in; credentials pre-generated |
 | `rpc.bind` | `::` | kth serves the per-network RPC port to dependent containers itself |
 | `net.hosts_file` | under `/data` | kth defaults to CWD `/` |
 | `net.proxy` | Tor SOCKS `IP:port` when Tor Routing is on; absent otherwise | kth requires a numeric proxy host; Tor resolves peer hostnames |
 | `net.i2psam` | I2Pd SAM `IP:port` when I2P Routing is on; absent otherwise | numeric SAM bridge address; I2P disabled when absent |
-| `zmq.pub*` | `tcp://0.0.0.0:28336` (block) and `:28337` (tx) when ZeroMQ Notifications is on; absent otherwise | bridge-only listeners for dependent services |
+| `zmq.pub*` | `tcp://[::]:28336` (block) and `:28337` (tx) when ZeroMQ Notifications is on; absent otherwise | bridge-only listeners for dependent services |
 | IPC / UTXOZ | true | capability flags for dependents |
 
 ---
@@ -275,7 +276,7 @@ current connectivity or synchronization.
 4. **gRPC not exposed** in this package.
 5. **Tor and I2P routing are outbound-first.** Tor uses the SOCKS5 proxy (`net.proxy` / `net.proxy_randomize`) and inbound onion addresses are not exposed by this package. I2P uses the optional I2Pd package's SAM bridge (`net.i2psam`); knuth rejects a SAM address that is not a numeric IP and port.
 6. **Wallet and Electrum support are compiled in but not exposed as an interface.** `node.wallet_electrum` accepts loopback addresses only; set it in `kth.cfg` for on-host use, not on a pruning node. ZeroMQ notifications are exposed bridge-only (ports 28336/28337), not on the LAN.
-7. **JSON-RPC is kth's own.** Dependents talk to kth directly on the per-network RPC port; the package adds no proxy or adapters. A method the pinned release does not implement returns kth's own error.
+7. **JSON-RPC is kth's own.** Dependents talk to kth directly on the per-network RPC port. Supported clients read the chain by block hash or height, read the mempool, or request block templates (`getblocktemplate`, `getblocktemplatelight`). Knuth has no transaction ID index, so `getrawtransaction` requires a block hash for confirmed transactions, even in Full Indexed mode. Fulcrum and BCH Explorer look those up by ID alone and are not supported. After deleting RPC credentials, Knuth uses its local cookie for internal health checks.
 8. **Database compatibility.** Knuth 1.4.0 and later cannot reuse a 1.3.x UTXO-Z database, and 1.5.0 and later cannot reuse a 1.4.x database (LMDB 1.0). Rebuild before starting them; automatic version builds do not make future database formats compatible.
 
 ---

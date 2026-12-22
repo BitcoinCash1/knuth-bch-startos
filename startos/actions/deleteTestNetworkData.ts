@@ -1,5 +1,5 @@
 import { sdk } from '../sdk'
-import { storeJson } from '../fileModels/store.json'
+import { resetChainSync, storeJson } from '../fileModels/store.json'
 import { mainMounts } from '../mounts'
 import { rootDir, Network } from '../utils'
 import { i18n } from '../i18n'
@@ -73,7 +73,7 @@ export const deleteTestNetworkData = sdk.Action.withInput(
     const store = await storeJson.read().once()
     const activeNetwork: Network = store?.network ?? 'mainnet'
     if (networks.includes(activeNetwork)) {
-      await storeJson.merge(effects, { fullySynced: false })
+      await resetChainSync(effects)
     }
     const removed: string[] = []
     await sdk.SubContainer.withTemp(
