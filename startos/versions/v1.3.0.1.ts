@@ -1,20 +1,11 @@
-import { FileHelper, VersionInfo, z } from '@start9labs/start-sdk'
-import { sdk } from '../sdk'
-import { knuthConf } from '../fileModels/knuth.conf'
-
-const iniNumber = z
-  .union([z.string().transform(Number), z.number()])
-  .pipe(z.number().finite())
+import { VersionInfo, z } from '@start9labs/start-sdk'
+import { iniNumber, knuthConf, knuthIni } from '../fileModels/knuth.conf'
 
 // kth v1.3.0 (k-nuth/kth#515) renamed most config keys. kth calls
 // allow_config_extras(), so the old names are ignored rather than rejected —
 // the node would start fine and quietly run on its own defaults. Read the old
 // keys off the existing kth.cfg and carry the user's values onto the new ones.
-const legacyConf = FileHelper.ini(
-  {
-    base: sdk.volumes.main,
-    subpath: 'kth.cfg',
-  },
+const legacyConf = knuthIni(
   z.looseObject({
     'network.inbound_connections': iniNumber.optional(),
     'network.outbound_connections': iniNumber.optional(),

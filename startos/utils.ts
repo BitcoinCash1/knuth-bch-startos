@@ -57,10 +57,43 @@ export const networkName: Record<Network, string> = {
 export const networkDbDir = (network: Network): string =>
   network === 'mainnet' ? `${rootDir}/blockchain` : `${rootDir}/${network}`
 
+const networkPeerDir = (network: Network) =>
+  network === 'mainnet' ? rootDir : networkDbDir(network)
+
 export const networkHostsFile = (network: Network): string =>
-  network === 'mainnet'
-    ? `${rootDir}/peers.dat`
-    : `${rootDir}/${network}/peers.dat`
+  `${networkPeerDir(network)}/peers.dat`
+
+// Default peer and mining identities live outside disposable chain directories.
+export const nodeIdentityFiles = (network: Network) => {
+  const chain = networkDbDir(network)
+  const i2pName = 'i2p_private_key'
+  const legacyI2pPath = `${networkPeerDir(network)}/${i2pName}`
+  const staticName = 'sv2_static_key'
+  const authorityName = 'sv2_authority_key'
+  return [
+    {
+      feature: 'i2p',
+      option: 'net.i2p_private_key_file',
+      legacy: legacyI2pPath,
+      path:
+        network === 'mainnet'
+          ? legacyI2pPath
+          : `${rootDir}/${i2pName}-${network}`,
+    },
+    {
+      feature: 'sv2',
+      option: 'sv2.static_key_file',
+      legacy: `${chain}/${staticName}`,
+      path: `${rootDir}/${staticName}-${network}`,
+    },
+    {
+      feature: 'sv2',
+      option: 'sv2.authority_key_file',
+      legacy: `${chain}/${authorityName}`,
+      path: `${rootDir}/${authorityName}-${network}`,
+    },
+  ] as const
+}
 
 // ── Port (mainnet default, kept for backward compat) ──────────────────────────
 export const peerPort = networkPorts.mainnet.peer

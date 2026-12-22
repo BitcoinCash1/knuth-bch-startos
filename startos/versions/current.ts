@@ -1,4 +1,7 @@
 import { IMPOSSIBLE, VersionInfo } from '@start9labs/start-sdk'
+import { link, lstat } from 'node:fs/promises'
+import { sdk } from '../sdk'
+import { NETWORKS, nodeIdentityFiles, rootDir } from '../utils'
 
 /**
  * Whether users may downgrade from this release to an earlier one. Set it per
@@ -8,23 +11,50 @@ import { IMPOSSIBLE, VersionInfo } from '@start9labs/start-sdk'
 const ALLOW_DOWNGRADE = false
 
 export const current = VersionInfo.of({
-  version: '1.11.0:4',
+  version: '1.11.0:5',
   releaseNotes: {
-    en_US:
-      'This version runs Knuth 1.11.0 from a fork with features that are not yet in a Knuth release. Node Settings adds I2P Routing (with the optional I2Pd package) and ZeroMQ Notifications. The Stratum V2 Template Provider supports large blocks, moves to another pool when one fails and prefers the fastest route. After a restore, the node is shown to other services as syncing until it has caught up, instead of as already synced. Backups also remove blockchain data, peer lists and logs that an earlier version left in the backup target. Tor Routing now finds peers; before, the node could stay without any.',
-    es_ES:
-      'Esta versión ejecuta Knuth 1.11.0 desde un fork con funciones que aún no están en ninguna versión publicada de Knuth. Ajustes del nodo añade Enrutamiento por I2P (con el paquete opcional I2Pd) y Notificaciones ZeroMQ. El proveedor de plantillas Stratum V2 admite bloques grandes, cambia a otro pool cuando uno falla y prefiere la ruta más rápida. Tras una restauración, el nodo aparece ante los demás servicios como en sincronización hasta que se pone al día, en lugar de como ya sincronizado. Las copias de seguridad también eliminan los datos de blockchain, las listas de pares y los registros que una versión anterior dejó en el destino. El enrutamiento por Tor ahora encuentra pares; antes, el nodo podía quedarse sin ninguno.',
-    de_DE:
-      'Diese Version verwendet Knuth 1.11.0 aus einem Fork mit Funktionen, die noch in keiner Knuth-Version enthalten sind. Die Knoteneinstellungen enthalten nun I2P-Routing (mit dem optionalen I2Pd-Paket) und ZeroMQ-Benachrichtigungen. Der Stratum-V2-Template-Provider unterstützt große Blöcke, wechselt bei einem Ausfall zu einem anderen Pool und bevorzugt die schnellste Route. Nach einer Wiederherstellung wird der Knoten anderen Diensten als synchronisierend angezeigt, bis er aufgeholt hat, statt als bereits synchronisiert. Backups entfernen außerdem Blockchain-Daten, Peer-Listen und Protokolle, die eine frühere Version im Backup-Ziel hinterlassen hat. Tor-Routing findet jetzt Peers; bisher konnte der Knoten ganz ohne Peers bleiben.',
-    pl_PL:
-      'Ta wersja korzysta z Knuth 1.11.0 z forka z funkcjami, których nie ma jeszcze w żadnym wydaniu Knuth. Ustawienia węzła zawierają teraz routing przez I2P (z opcjonalnym pakietem I2Pd) i powiadomienia ZeroMQ. Dostawca szablonów Stratum V2 obsługuje duże bloki, przełącza się na inną pulę, gdy jedna zawiedzie, i wybiera najszybszą trasę. Po przywróceniu kopii węzeł jest pokazywany innym usługom jako synchronizujący się, dopóki nie nadrobi zaległości, a nie jako już zsynchronizowany. Kopie zapasowe usuwają też dane blockchain, listy peerów i logi, które wcześniejsza wersja pozostawiła w miejscu docelowym. Trasowanie przez Tor znajduje teraz peerów; wcześniej węzeł mógł pozostać bez żadnego.',
-    fr_FR:
-      'Cette version exécute Knuth 1.11.0 à partir d’un fork dont certaines fonctions ne figurent encore dans aucune version publiée de Knuth. Les paramètres du nœud ajoutent le routage I2P (avec le paquet facultatif I2Pd) et les notifications ZeroMQ. Le fournisseur de modèles Stratum V2 prend en charge les grands blocs, passe à un autre pool en cas de panne et préfère la route la plus rapide. Après une restauration, le nœud apparaît aux autres services comme en cours de synchronisation jusqu’à ce qu’il ait rattrapé son retard, au lieu de déjà synchronisé. Les sauvegardes suppriment aussi les données de blockchain, les listes de pairs et les journaux qu’une version antérieure a laissés dans la cible. Le routage Tor trouve désormais des pairs ; auparavant, le nœud pouvait rester sans aucun pair.',
+    en_US: `Rebuilding a network's blockchain no longer changes the node's Stratum V2 keys or, on test networks, its I2P address. The keys move out of the blockchain folder during this update, and backups keep them.
+
+Other services no longer see an empty blockchain as synced after a rebuild. Peers added by hand to \`kth.cfg\` stay there when settings change. Turning on Tor Routing hides the Peer Interface, because Knuth accepts no inbound TCP peers in that mode. The Tor and I2P health checks now report an error when their service is missing or stopped. Health checks keep working after RPC credentials are deleted.
+
+Node Settings no longer says that Full Indexed mode makes Fulcrum and BCH Explorer work. They look up transactions by ID alone, and Knuth has no transaction ID index.`,
+    es_ES: `Reconstruir la cadena de una red ya no cambia las claves Stratum V2 del nodo ni, en las redes de prueba, su dirección I2P. Esta actualización saca las claves de la carpeta de la cadena, y las copias de seguridad las conservan.
+
+Los demás servicios ya no ven una cadena vacía como sincronizada tras una reconstrucción. Los pares añadidos a mano en \`kth.cfg\` se conservan al cambiar los ajustes. Al activar el enrutamiento por Tor se oculta la interfaz de pares, porque Knuth no acepta pares TCP entrantes en ese modo. Las comprobaciones de Tor e I2P ahora muestran un error si su servicio falta o está detenido. Las comprobaciones de estado siguen funcionando tras eliminar las credenciales RPC.
+
+Ajustes del nodo ya no dice que el modo de indexación completa haga funcionar Fulcrum y BCH Explorer. Ambos buscan transacciones solo por su ID, y Knuth no tiene un índice de ID de transacciones.`,
+    de_DE: `Der Neuaufbau der Blockchain eines Netzes ändert nicht mehr die Stratum-V2-Schlüssel des Knotens und in Testnetzen auch nicht mehr seine I2P-Adresse. Dieses Update verschiebt die Schlüssel aus dem Blockchain-Ordner, und Backups enthalten sie.
+
+Andere Dienste sehen eine leere Blockchain nach einem Neuaufbau nicht mehr als synchronisiert. Von Hand in \`kth.cfg\` eingetragene Peers bleiben bei Änderungen der Einstellungen erhalten. Tor-Routing blendet die Peer-Schnittstelle aus, weil Knuth dann keine eingehenden TCP-Peers annimmt. Die Prüfungen für Tor und I2P melden jetzt einen Fehler, wenn der Dienst fehlt oder gestoppt ist. Die Zustandsprüfungen funktionieren auch nach dem Löschen der RPC-Zugangsdaten.
+
+Die Knoteneinstellungen behaupten nicht mehr, dass Fulcrum und BCH Explorer im vollständig indexierten Modus funktionieren. Beide suchen Transaktionen nur über ihre ID, und Knuth hat keinen Index für Transaktions-IDs.`,
+    pl_PL: `Odbudowa blockchaina danej sieci nie zmienia już kluczy Stratum V2 węzła ani, w sieciach testowych, jego adresu I2P. Ta aktualizacja przenosi klucze poza folder blockchaina, a kopie zapasowe je zachowują.
+
+Po odbudowie inne usługi nie uznają już pustego blockchaina za zsynchronizowany. Peery dodane ręcznie w \`kth.cfg\` pozostają po zmianie ustawień. Włączenie routingu przez Tor ukrywa interfejs peerów, ponieważ Knuth nie przyjmuje wtedy przychodzących połączeń TCP. Kontrole Tor i I2P zgłaszają teraz błąd, gdy usługi brakuje lub jest zatrzymana. Kontrole stanu działają także po usunięciu danych logowania RPC.
+
+Ustawienia węzła nie podają już, że Fulcrum i BCH Explorer działają w trybie pełnego indeksowania. Obie usługi szukają transakcji tylko po ID, a Knuth nie ma indeksu ID transakcji.`,
+    fr_FR: `Reconstruire la chaîne d’un réseau ne change plus les clés Stratum V2 du nœud ni, sur les réseaux de test, son adresse I2P. Cette mise à jour sort les clés du dossier de la chaîne, et les sauvegardes les conservent.
+
+Les autres services ne voient plus une chaîne vide comme synchronisée après une reconstruction. Les pairs ajoutés à la main dans \`kth.cfg\` sont conservés quand les réglages changent. Activer le routage Tor masque l’interface des pairs, car Knuth n’accepte alors aucun pair TCP entrant. Les contrôles Tor et I2P signalent désormais une erreur si leur service est absent ou arrêté. Les contrôles d’état fonctionnent toujours après la suppression des identifiants RPC.
+
+Les paramètres du nœud n’indiquent plus que Fulcrum et BCH Explorer fonctionnent en mode d’indexation complète. Ces services cherchent les transactions par leur seul identifiant, et Knuth n’a pas d’index des identifiants de transaction.`,
   },
   migrations: {
-    // Nothing to move: the public volume is written by init from store.json,
-    // and the Template Provider, I2P and ZeroMQ settings default to off.
-    up: async () => {},
+    up: async () => {
+      for (const network of NETWORKS) {
+        for (const { legacy, path } of nodeIdentityFiles(network)) {
+          if (legacy === path) continue
+          const source = sdk.volumes.main.subpath(legacy.slice(rootDir.length))
+          const target = sdk.volumes.main.subpath(path.slice(rootDir.length))
+          try {
+            if ((await lstat(source)).isFile()) await link(source, target)
+          } catch (error) {
+            const code = (error as NodeJS.ErrnoException).code
+            if (code !== 'ENOENT' && code !== 'EEXIST') throw error
+          }
+        }
+      }
+    },
     down: ALLOW_DOWNGRADE ? async () => {} : IMPOSSIBLE,
   },
 })

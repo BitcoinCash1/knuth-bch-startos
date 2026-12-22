@@ -1,7 +1,8 @@
 # Knuth
 
-Knuth is a high-performance Bitcoin Cash full node written in C++. This page covers
-what is specific to running it on StartOS once it is installed.
+This package runs a pinned integration fork with features that are not yet in a
+Knuth release. The upstream guides below describe Knuth; some features are
+specific to this build.
 
 ## Documentation
 
@@ -12,7 +13,7 @@ what is specific to running it on StartOS once it is installed.
 ## What you get on StartOS
 
 - The **Knuth Bitcoin Cash node**, built from a fork with code that is **not yet in a Knuth release** (see [Limitations](#limitations))
-- **P2P** (port follows the selected network)
+- **P2P** (port follows the selected network; inbound TCP is off while Tor Routing is on)
 - Optional **JSON-RPC**, served by Knuth itself
 - The same multi-network layout as BCHN / BCHD / Flowee: mainnet under `/data/blockchain`, testnets under `/data/<network>/`
 - Optional **Tor** package integration; outbound peer traffic uses Tor's SOCKS5 proxy
@@ -23,9 +24,9 @@ what is specific to running it on StartOS once it is installed.
 
 ## Getting started
 
-1. Install and start Knuth — Initial Block Download begins immediately on mainnet.
+1. Start Knuth — Initial Block Download begins immediately on mainnet.
 2. Watch the **Dashboard** health checks — the same rows as BCHN / BCHD / Flowee: **RPC**, **Blockchain Sync** (percent), **Peer Connections**, **Tor** (optional), **I2P** (optional), **Clearnet**, plus **Stratum V2** and **ZeroMQ** when enabled.
-3. When you need RPC (pools, Fulcrum, Explorer): **Config → Node Settings → JSON-RPC Server**, then **Actions → RPC Credentials**.
+3. When a client needs RPC: **Config → Node Settings → JSON-RPC Server**, then **Actions → RPC Credentials**.
 
 ## Moving from Knuth 1.4.x or older
 
@@ -67,19 +68,25 @@ refreshes the corresponding StartOS interface automatically.
 | chipnet  | 48333 | 48332 |
 | regtest  | 18444 | 18443 |
 
-Use the **Interfaces** tab for the RPC endpoint other services should call. gRPC is not exposed in this package.
+Use the **Interfaces** tab for the RPC endpoint. gRPC is not exposed.
 
-Services on this server that use Knuth (Fulcrum BCH, BCH Explorer, the mining
-pools) read the selected network and the RPC username and password that Knuth
-publishes for them; they have no access to Knuth's own data. Changing the network
-or the RPC credentials reaches them automatically.
+RPC works for clients that read the chain by block hash or height, read the mempool,
+or request block templates for mining. Knuth has no transaction ID index: to look up a
+confirmed transaction with `getrawtransaction`, the client must pass the block hash as
+well as the transaction ID, even in Full Indexed mode. **Fulcrum and BCH Explorer look
+up transactions by ID alone, so they cannot use Knuth as their node.** Use Bitcoin Cash
+Node or another supported node for them.
+
+A service on this server that uses Knuth reads the selected network and the RPC
+username and password that Knuth publishes for it; it has no access to Knuth's own
+data. Changing the network or the RPC credentials reaches it automatically.
 
 ## Configuration
 
 - **Network** — mainnet (default), testnet3, testnet4, scalenet, chipnet, regtest. Switches data directory, P2P port, and RPC port; node restarts automatically. Mainnet data is kept separately when you leave and return.
 - **Node Settings** — database mode (`full` / `blocks` / `pruned`), connections, logging, JSON-RPC, Stratum V2 Template Provider, ZeroMQ Notifications, UTXO-Z, IPC, Tor, I2P.
 
-`full` database mode is required for Fulcrum and BCH Explorer.
+`full` database mode keeps every block. A pruned node cannot serve old blocks.
 
 ## Stratum V2
 
@@ -94,28 +101,27 @@ use JSON-RPC (`getblocktemplatelight` / `submitblocklight`) do not need it.
 
 ## Tor
 
-**Tor is optional.** Its dependency becomes active when Tor Routing is enabled.
-When it is on, all outbound peer connections go through the Tor package's SOCKS5
-proxy; Tor resolves peer hostnames and a proxy failure never
-falls back to clearnet. Inbound onion addresses are not exposed by this package.
+**Tor is optional.** When Tor Routing is on, outbound IP and onion peers use
+Tor's SOCKS5 proxy without falling back to a direct connection. Knuth does not
+accept inbound TCP peers in this mode, and the Peer Interface is hidden. The
+node can still connect to I2P peers through I2Pd if I2P Routing is also on.
+Outgoing connections can share Tor circuits.
 
 ## I2P
 
 **I2P is optional.** Its dependency on the **I2Pd** package becomes active when I2P
-Routing is enabled. Knuth connects to I2Pd's SAM bridge (port 7656) and can dial
-`.b32.i2p` BCH peers. On first connection it creates a destination, saves the key
-next to `peers.dat`, and logs its `.b32.i2p` address; share that address with other
-BCH operators as a `net.peer = <address>.b32.i2p:0` entry. Incoming I2P peers are
-accepted by default. The **I2P** dashboard row reports whether I2Pd is installed and
-running.
+Routing is enabled. Knuth connects to I2Pd's SAM bridge and can dial `.b32.i2p`
+BCH peers. On first connection it creates a destination and logs its `.b32.i2p`
+address; share that address with other BCH operators as a
+`net.peer = <address>.b32.i2p:0` entry. Incoming I2P peers are accepted by default. The **I2P** dashboard row reports whether I2Pd is running and
+its SAM bridge is configured; the node's log reports when a session is ready.
 
 ## ZeroMQ
 
 **ZeroMQ Notifications** is off by default. When enabled, Knuth publishes new block
 tips and transactions using BCHN-compatible topics (`hashblock`, `rawblock`, `hashtx`,
-`rawtx`) on internal bridge ports 28336 (blocks) and 28337 (transactions) for local
-indexers and pools. The ports are bridge-only and never exposed on the LAN; the
-**ZeroMQ** dashboard row turns green once both listeners are up.
+`rawtx`) for local indexers and pools. The ports are bridge-only and never exposed
+on the LAN; the **ZeroMQ** dashboard row turns green once both listeners are up.
 
 ## Wallet and Electrum
 
@@ -141,8 +147,7 @@ on a pruned node). It is not exposed as a StartOS interface.
 - Native execution is available on x86_64. ARM64 and RISC-V installations use
   emulation of the x86_64 image, which can substantially slow initial sync and
   signature validation.
-- JSON-RPC is served by Knuth itself, with no proxy. A method the Knuth release
-  does not implement returns Knuth's own error.
+- JSON-RPC is served by Knuth itself, with no proxy.
 - **This node runs code that is not in a Knuth release.** It is built from the
   [CyberAshven/kth](https://github.com/CyberAshven/kth/tree/start9/knuth-integration)
   fork: Knuth 1.11.0 plus pull requests that Knuth has not merged. They add the I2P,
@@ -151,7 +156,11 @@ on a pruned node). It is not exposed as a StartOS interface.
   The node still reports version 1.11.0.
 - Wallet/Electrum support is loopback-only inside the container; I2P requires the
   I2Pd package, and ZeroMQ is bridge-only for other services on this server.
-- Blockchain data is not included in StartOS backups — after restore the node re-syncs.
+- After restore, Knuth re-syncs the blockchain. Its default I2P and Stratum V2
+  identities survive backup and rebuild. If you set custom key or certificate
+  paths, keep them outside a chain data directory.
+- If Knuth exits with an incompatible LMDB database error, use **Rebuild
+  Blockchain Database** before restarting it.
 
 ## Package updates
 

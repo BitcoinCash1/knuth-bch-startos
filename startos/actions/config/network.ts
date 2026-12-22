@@ -1,5 +1,5 @@
 import { sdk } from '../../sdk'
-import { storeJson } from '../../fileModels/store.json'
+import { resetChainSync, storeJson } from '../../fileModels/store.json'
 import {
   Network,
   networkPorts,
@@ -64,8 +64,7 @@ export const networkConfig = sdk.Action.withInput(
         result: null,
       }
     }
-    // BCHN clears fullySynced on network switch; keep the same store key for dependents.
-    await storeJson.merge(effects, { network: next, fullySynced: false })
+    await resetChainSync(effects, next)
 
     // kth.cfg pins ports, chain directory and hosts file explicitly — without
     // rewriting them the node would keep the previous network's ports and reuse
