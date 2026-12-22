@@ -87,6 +87,7 @@ export const shape = z.looseObject({
   'db.cache_capacity': iniNumber.catch(10000),
   // v1.3.0 accepts pruned|blocks|full (verified against the binary; the old
   // full_indexed/normal spellings are rejected with "illegal value").
+  // The stored format must match; block retention uses db.prune_keep_blocks.
   'db.db_mode': z.enum(['full', 'blocks', 'pruned']).catch('full'),
 
   // [net] peers/tuning — exposed via "RPC & Peers Settings" (BCHN parity).
@@ -241,22 +242,24 @@ export const fullConfigSpec = sdk.InputSpec.of({
     units: 'seconds',
   }),
   databaseMode: sdk.Value.select({
-    name: i18n('Database Mode'),
+    name: i18n('Database Format'),
     description: i18n(
-      'Controls the indexing level of the Knuth blockchain database.',
+      'Selects the internal database format. Does not change which block files Knuth keeps.',
     ),
-    warning: i18n('A pruned node cannot serve old blocks to other services.'),
+    warning: i18n(
+      'Stop Knuth before changing the format. Rebuild each existing network database before using that network again.',
+    ),
     default: 'full',
     values: {
-      full: i18n('Full Indexed (keeps every block)'),
-      blocks: i18n('Blocks (standard node, no full tx index)'),
-      pruned: i18n('Pruned (saves disk space, removes old blocks)'),
+      full: i18n('Full'),
+      blocks: i18n('Blocks'),
+      pruned: i18n('Pruned'),
     },
   }),
   dbMaxSize: sdk.Value.number({
-    name: i18n('Max Database Size'),
+    name: i18n('Internal Database Limit'),
     description: i18n(
-      'Maximum blockchain database size in GB. Only applies when Database Mode is set to Pruned.',
+      'Internal database size limit in GB for the Pruned format. Does not limit the size of the block files.',
     ),
     warning: null,
     required: false,
