@@ -5,5 +5,6 @@ ARCHES := x86 arm riscv
 # does. A target named arm goes to an arm64 runner, which compiles kth under
 # emulation and ran past the six-hour job limit.
 TARGETS := arches
+TS_CHECK := npx tsc --noEmit && node --test scripts/test_config_numbers.cjs && python3 -B -m unittest discover -s scripts -p test_update_version.py
 # overrides to s9pk.mk must precede the include statement
 include node_modules/@start9labs/start-sdk/s9pk.mk

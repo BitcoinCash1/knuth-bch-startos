@@ -29,10 +29,10 @@ For a complete list of build options, see [Makefile](https://docs.start9.com/pac
 
 Workflows under `.github/workflows/`:
 
-- **`build.yml`** — builds the `.s9pk` for every pull request.
-- **`tagAndRelease.yml`** — on push to `master` (or when dispatched after an auto-bump), builds kth from source, tags `v<version>` and publishes a GitHub release with the built `.s9pk` files.
+- **`build.yml`** — runs source checks on a pull request and builds sideload artifacts on manual dispatch.
+- **`tagAndRelease.yml`** — releases the package when it lands on `master`, using the shared Start9 workflow.
 - **`syncNext.yml`** — mirrors `master` into `next`.
-- **`check-upstream.yml`** — daily check for a new upstream Knuth release; commits the bump to `master` and dispatches `tagAndRelease.yml`.
+- **`check-upstream.yml`** — reports newer upstream Knuth releases without changing any pins.
 
 ## How to contribute
 

@@ -20,9 +20,9 @@ const dict = {
   'Tor is optional and currently off': 19,
   'Tor is not installed': 20,
   'Tor is not running': 21,
-  'Peer traffic is routed through Tor': 22,
+  'Tor proxy configured for IP and onion peers': 22,
   I2P: 23,
-  'I2P support is not implemented yet.': 24,
+  'I2Pd SAM bridge unavailable': 24,
   Clearnet: 25,
   'Outbound only. Publish an IP address to enable inbound.': 26,
   'UTXO-Z Storage': 27,
@@ -61,7 +61,7 @@ const dict = {
   'UTXOZ Capability': 58,
   'Expose UTXOZ support capability for compatibility checks in dependent services.': 59,
   'Tor Routing': 60,
-  'Route all outbound peer connections through the Tor package’s SOCKS5 proxy. Requires the Tor service; peer hostnames are resolved by Tor and a proxy failure never falls back to clearnet.': 61,
+  'Route outbound IP and onion peers through Tor without a direct fallback. Inbound TCP peers are disabled. I2P peers use I2Pd separately.': 61,
   // actions/config/autoconfig.ts
   'Auto-Configure': 62,
   'Automatically configure Knuth for the needs of another service': 63,
@@ -204,7 +204,7 @@ const dict = {
   'Stratum V2 Template Provider is off': 187,
   'Template Provider listening on port ${port}': 188,
   'Waiting for the Template Provider on port ${port}': 189,
-  'Block templates for Stratum V2 pools and job declarators, unencrypted': 190,
+  'Block templates for Stratum V2 pools and job declarators; unencrypted by default': 190,
   // Node Settings: ZeroMQ and I2P, ZeroMQ and I2P health checks
   'Core node behavior, database mode, RPC, Stratum V2, Tor, I2P, ZeroMQ, IPC capabilities, and UTXOZ support.': 191,
   'ZeroMQ Notifications': 192,
@@ -213,12 +213,13 @@ const dict = {
   'Connect to BCH peers over I2P through the I2Pd package’s SAM bridge. Requires the I2Pd service; Knuth creates a destination and logs its .b32.i2p address when incoming I2P is enabled.': 195,
   ZeroMQ: 196,
   'ZeroMQ notifications are off': 197,
-  'Publishing on bridge ports ${block}/${tx}': 198,
+  'ZeroMQ listeners on ports ${block}/${tx}': 198,
   'Waiting for the ZeroMQ listeners': 199,
   'I2P is optional and currently off': 200,
   'I2Pd is not installed': 201,
   'I2Pd is not running': 202,
-  'Peer traffic can use I2P through the I2Pd SAM bridge': 203,
+  'I2Pd SAM bridge configured': 203,
+  'Tor Routing disables direct peer connections': 204,
 } as const
 
 /**

@@ -192,16 +192,10 @@ class UpdateVersionTest(unittest.TestCase):
         ], cwd=self.root, env=environment, capture_output=True, text=True, timeout=30)
         return result, calls.read_text().splitlines() if calls.exists() else []
 
-    def test_wrapper_commits_matching_files_with_bot_identity(self):
+    def test_wrapper_prepares_matching_files_without_committing(self):
         result, calls = self.run_wrapper("v1.4.0")
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertEqual(calls, [
-            "config user.name github-actions[bot]",
-            "config user.email github-actions[bot]@users.noreply.github.com",
-            "add startos/versions/current.ts Dockerfile",
-            "commit -m feat: auto-bump to upstream v1.4.0 (v1.4.0:0)",
-            "push origin master",
-        ])
+        self.assertEqual(calls, [])
         self.assertIn(b"version: '1.4.0:0'", self.current_path.read_bytes())
         self.assertIn(b"ARG KNUTH_VERSION=1.4.0", self.image_path.read_bytes())
 

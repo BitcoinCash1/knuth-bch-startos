@@ -1,15 +1,11 @@
 # ── Build ───────────────────────────────────────────────────────────
-# Build the released node with the upstream recipe, k-nuth/docker-images
+# Build the pinned integration fork with the upstream recipe, k-nuth/docker-images
 # kth/Dockerfile at 8a75ca809d2cb8b25d13c8f58a8b8ea0fc8a5b56 (#10: GCC 16.2,
 # which kth requires since 1.6.0; #13: rpc=jsonrpc, the RPC backend option kth
 # has taken since 1.6.0 in place of rpc=True). The official ghcr.io/k-nuth/kth
 # image is built without the optional sv2, socks5, i2p, neutrino/wallet and zmq
 # features, so the package builds kth itself from the pinned integration branch.
-# Release checks validate the binary version and JSON-RPC on the official image
-# and otherwise on this source build. No patch files are applied to the source
-# tree. Differences from that recipe: the Conan upgrade below, without which it
-# cannot build kth 1.5.0, the optional feature options, and building from the
-# pinned fork commit.
+# No patch files are applied to the source tree.
 #
 # Cross-compiled with pure Go-style static linkage is not applicable; kth is C++,
 # so this stage uses the project's own toolchain image to match the compile

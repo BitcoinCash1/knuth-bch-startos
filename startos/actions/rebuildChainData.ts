@@ -1,7 +1,7 @@
 import { sdk } from '../sdk'
 import { mainMounts } from '../mounts'
 import { networkDbDir, Network } from '../utils'
-import { storeJson } from '../fileModels/store.json'
+import { resetChainSync, storeJson } from '../fileModels/store.json'
 import { i18n } from '../i18n'
 
 // BCHN offers "Reindex Blockchain" (re-verify from existing blocks) and
@@ -30,6 +30,7 @@ export const rebuildChainData = sdk.Action.withoutInput(
     const network: Network = store?.network ?? 'mainnet'
     const dir = networkDbDir(network)
 
+    await resetChainSync(effects)
     await sdk.SubContainer.withTemp(
       effects,
       { imageId: 'knuth' },

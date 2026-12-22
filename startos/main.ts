@@ -1,4 +1,4 @@
-import { utils } from '@start9labs/start-sdk'
+import { T, utils } from '@start9labs/start-sdk'
 import { sdk } from './sdk'
 import {
   rootDir,
@@ -6,6 +6,7 @@ import {
   networkName,
   networkDbDir,
   networkHostsFile,
+  nodeIdentityFiles,
   Network,
   sv2Port,
   zmqBlockPort,
@@ -19,6 +20,9 @@ import { samHostId, samPort } from 'i2pd-startos/startos/utils'
 import { socksHostId, socksPort } from 'tor-startos/startos/utils'
 
 export { mainMounts }
+
+const isRunning = (status: T.StatusInfo) =>
+  status.desired.main === 'running' && status.started !== null && !status.error
 
 export const main = sdk.setupMain(async ({ effects }) => {
   console.log(i18n('Starting Knuth!'))
@@ -39,53 +43,41 @@ export const main = sdk.setupMain(async ({ effects }) => {
   const ipcEnabled = store?.ipcEnabled ?? true
   const sv2Enabled = store?.sv2Enabled ?? false
 
-  // Tor SOCKS and I2P SAM over their bridges. kth requires a numeric proxy
-  // host, so the host is the OS IP and only the port comes from the bridge
-  // address. Watch the port alone: the bridge host can differ between the
-  // dependency's binding and the fallback, and that must not restart Knuth.
+  // Knuth requires numeric endpoints; bridge hostname changes do not affect them.
   const osIp = await sdk.getOsIp(effects)
-  const torPort = await utils.Watchable.combine(
-    effects,
-    [
-      sdk.host.getBridgeAddress(effects, {
-        packageId: 'tor',
-        hostId: socksHostId,
-        internalPort: socksPort,
-        fallbackPort: socksPort,
-      }),
-    ],
-    ([address]) => new URL(`socks5://${address}`).port,
-  ).const()
-  const torSocks = `${osIp}:${torPort}`
-  const i2pPort = await utils.Watchable.combine(
-    effects,
-    [
-      sdk.host.getBridgeAddress(effects, {
-        packageId: 'i2pd',
-        hostId: samHostId,
-        internalPort: samPort,
-        fallbackPort: samPort,
-      }),
-    ],
-    ([address]) => new URL(`tcp://${address}`).port,
-  ).const()
-  const i2pSam = `${osIp}:${i2pPort}`
+  const watchBridgePort = (
+    source: utils.Watchable<string> | utils.Watchable<string | null>,
+  ) =>
+    utils.Watchable.combine<[string | null], string | null>(
+      effects,
+      [source],
+      ([address]) =>
+        address === null ? null : new URL(`tcp://${address}`).port,
+    ).const()
+  // Only Tor's SOCKS port is reserved when its binding is absent.
+  const torPort = torEnabled
+    ? await watchBridgePort(
+        sdk.host.getBridgeAddress(effects, {
+          packageId: 'tor',
+          hostId: socksHostId,
+          internalPort: socksPort,
+          fallbackPort: socksPort,
+        }),
+      )
+    : null
+  const i2pPort = i2pEnabled
+    ? await watchBridgePort(
+        sdk.host.getBridgeAddress(effects, {
+          packageId: 'i2pd',
+          hostId: samHostId,
+          internalPort: samPort,
+        }),
+      )
+    : null
+  if (torEnabled && !torPort) throw new Error('Missing Tor SOCKS port')
 
-  let torInstalled = false
-  let torRunning = false
-  sdk.getStatus(effects, { packageId: 'tor' }).onChange((status) => {
-    torInstalled = status !== null
-    torRunning = status?.desired.main === 'running'
-    return { cancel: false }
-  })
-
-  let i2pdInstalled = false
-  let i2pdRunning = false
-  sdk.getStatus(effects, { packageId: 'i2pd' }).onChange((status) => {
-    i2pdInstalled = status !== null
-    i2pdRunning = status?.desired.main === 'running'
-    return { cancel: false }
-  })
+  const torStatus = sdk.getStatus(effects, { packageId: 'tor' })
+  const i2pdStatus = sdk.getStatus(effects, { packageId: 'i2pd' })
 
   // Knuth: -c config, --init_run, --network <name> (v1.3.0; old --chipnet flags are no-ops)
   const knuthArgs: string[] = [
@@ -126,12 +118,9 @@ export const main = sdk.setupMain(async ({ effects }) => {
       : { 'sv2.enabled': false },
   )
 
-  // Tor Routing sends all outbound P2P through the SOCKS5 proxy. Absent proxy
-  // disables it. Connections share Tor circuits: Knuth dials 32 peers at a time,
-  // and with fresh credentials each dial needs its own circuit. That fills Tor's
-  // limit of 32 pending circuits with dead addresses, and no peer connects.
+  // Per-peer circuits can exhaust Tor's pending circuit limit during bootstrap.
   await knuthConf.merge(effects, {
-    'net.proxy': torEnabled ? torSocks : undefined,
+    'net.proxy': torPort ? `${osIp}:${torPort}` : undefined,
     'net.proxy_randomize': false,
   })
 
@@ -139,7 +128,7 @@ export const main = sdk.setupMain(async ({ effects }) => {
   // I2P; kth creates its own destination on first connection when incoming is
   // enabled (the default) and logs the resulting .b32.i2p address.
   await knuthConf.merge(effects, {
-    'net.i2psam': i2pEnabled ? i2pSam : undefined,
+    'net.i2psam': i2pPort ? `${osIp}:${i2pPort}` : undefined,
   })
 
   // ZeroMQ notifications bind every interface so dependent services on the
@@ -148,10 +137,10 @@ export const main = sdk.setupMain(async ({ effects }) => {
     effects,
     zmqEnabled
       ? {
-          'zmq.pubhashblock': `tcp://0.0.0.0:${zmqBlockPort}`,
-          'zmq.pubrawblock': `tcp://0.0.0.0:${zmqBlockPort}`,
-          'zmq.pubhashtx': `tcp://0.0.0.0:${zmqTxPort}`,
-          'zmq.pubrawtx': `tcp://0.0.0.0:${zmqTxPort}`,
+          'zmq.pubhashblock': `tcp://[::]:${zmqBlockPort}`,
+          'zmq.pubrawblock': `tcp://[::]:${zmqBlockPort}`,
+          'zmq.pubhashtx': `tcp://[::]:${zmqTxPort}`,
+          'zmq.pubrawtx': `tcp://[::]:${zmqTxPort}`,
         }
       : {
           'zmq.pubhashblock': undefined,
@@ -160,6 +149,12 @@ export const main = sdk.setupMain(async ({ effects }) => {
           'zmq.pubrawtx': undefined,
         },
   )
+
+  const conf = await knuthConf.read().once()
+  const enabled = { i2p: Boolean(i2pPort), sv2: sv2Enabled }
+  for (const { feature, option, path } of nodeIdentityFiles(network)) {
+    if (enabled[feature] && !conf?.[option]) knuthArgs.push(`--${option}`, path)
+  }
 
   const knuthSub = await sdk.SubContainer.of(
     effects,
@@ -171,13 +166,21 @@ export const main = sdk.setupMain(async ({ effects }) => {
   // Helper: JSON-RPC via curl (no knuth-cli). Retry transient attach failures
   // the way BCHN retries bitcoin-cli under mount-namespace pressure.
   async function rpcCall(method: string, params: unknown[] = []) {
+    const curl =
+      rpcUser || rpcPassword
+        ? ['curl', '--user', `${rpcUser}:${rpcPassword}`]
+        : [
+            'sh',
+            '-ec',
+            'auth=$(cat "$1"); shift; exec curl --user "$auth" "$@"',
+            'rpc-cookie',
+            `${rootDir}/.cookie`,
+          ]
     const args = [
-      'curl',
-      '-s',
+      ...curl,
+      '-fs',
       '--max-time',
       '10',
-      '--user',
-      `${rpcUser}:${rpcPassword}`,
       '-H',
       'content-type: application/json',
       '-d',
@@ -362,12 +365,6 @@ export const main = sdk.setupMain(async ({ effects }) => {
               } catch {
                 /* fall through */
               }
-              if (await nodeIsUp()) {
-                return {
-                  message: i18n('The Knuth RPC interface is not ready'),
-                  result: 'starting' as const,
-                }
-              }
               return {
                 message: i18n('The Knuth RPC interface is not ready'),
                 result: 'starting' as const,
@@ -450,10 +447,11 @@ export const main = sdk.setupMain(async ({ effects }) => {
         subcontainer: null,
         exec: {
           fn: async () => {
-            const currentStore = await storeJson.read().once()
-            if (!currentStore?.fullySynced) {
-              await storeJson.merge(effects, { fullySynced: true })
-            }
+            await storeJson.update(effects, (current) =>
+              current?.network === network && !current.fullySynced
+                ? { ...current, fullySynced: true }
+                : null,
+            )
             return null
           },
         },
@@ -542,7 +540,7 @@ export const main = sdk.setupMain(async ({ effects }) => {
             ) {
               return {
                 result: 'success' as const,
-                message: i18n('Publishing on bridge ports ${block}/${tx}', {
+                message: i18n('ZeroMQ listeners on ports ${block}/${tx}', {
                   block: String(zmqBlockPort),
                   tx: String(zmqTxPort),
                 }),
@@ -559,28 +557,29 @@ export const main = sdk.setupMain(async ({ effects }) => {
       .addHealthCheck('tor', {
         ready: {
           display: i18n('Tor'),
-          fn: () => {
+          fn: async () => {
             if (!torEnabled) {
               return {
                 result: 'disabled' as const,
                 message: i18n('Tor is optional and currently off'),
               }
             }
-            if (!torInstalled) {
+            const status = await torStatus.once()
+            if (!status) {
               return {
-                result: 'disabled' as const,
+                result: 'failure' as const,
                 message: i18n('Tor is not installed'),
               }
             }
-            if (!torRunning) {
+            if (!isRunning(status)) {
               return {
-                result: 'disabled' as const,
+                result: 'failure' as const,
                 message: i18n('Tor is not running'),
               }
             }
             return {
               result: 'success' as const,
-              message: i18n('Peer traffic is routed through Tor'),
+              message: i18n('Tor proxy configured for IP and onion peers'),
             }
           },
         },
@@ -589,30 +588,35 @@ export const main = sdk.setupMain(async ({ effects }) => {
       .addHealthCheck('i2p', {
         ready: {
           display: i18n('I2P'),
-          fn: () => {
+          fn: async () => {
             if (!i2pEnabled) {
               return {
                 result: 'disabled' as const,
                 message: i18n('I2P is optional and currently off'),
               }
             }
-            if (!i2pdInstalled) {
+            const status = await i2pdStatus.once()
+            if (!status) {
               return {
-                result: 'disabled' as const,
+                result: 'failure' as const,
                 message: i18n('I2Pd is not installed'),
               }
             }
-            if (!i2pdRunning) {
+            if (!isRunning(status)) {
               return {
-                result: 'disabled' as const,
+                result: 'failure' as const,
                 message: i18n('I2Pd is not running'),
+              }
+            }
+            if (!i2pPort) {
+              return {
+                result: 'failure' as const,
+                message: i18n('I2Pd SAM bridge unavailable'),
               }
             }
             return {
               result: 'success' as const,
-              message: i18n(
-                'Peer traffic can use I2P through the I2Pd SAM bridge',
-              ),
+              message: i18n('I2Pd SAM bridge configured'),
             }
           },
         },
@@ -621,12 +625,18 @@ export const main = sdk.setupMain(async ({ effects }) => {
       .addHealthCheck('clearnet', {
         ready: {
           display: i18n('Clearnet'),
-          fn: () => ({
-            result: 'success' as const,
-            message: i18n(
-              'Outbound only. Publish an IP address to enable inbound.',
-            ),
-          }),
+          fn: () =>
+            torEnabled
+              ? {
+                  result: 'disabled' as const,
+                  message: i18n('Tor Routing disables direct peer connections'),
+                }
+              : {
+                  result: 'success' as const,
+                  message: i18n(
+                    'Outbound only. Publish an IP address to enable inbound.',
+                  ),
+                },
         },
         requires: [],
       })

@@ -1,12 +1,11 @@
-import { FileHelper, z } from '@start9labs/start-sdk'
+import { FileHelper, T, z } from '@start9labs/start-sdk'
 import { sdk } from '../sdk'
+import { NETWORKS, Network } from '../utils'
 
 export const shape = z.looseObject({
   // Enum order matches BCHN store / Network action dropdown.
-  network: z
-    .enum(['mainnet', 'testnet3', 'testnet4', 'scalenet', 'chipnet', 'regtest'])
-    .catch('mainnet'),
-  // Same flag BCHN/Flowee clear on network switch (for dependents).
+  network: z.enum(NETWORKS).catch('mainnet'),
+  // Records a completed sync for the selected chain data, not live health.
   fullySynced: z.boolean().catch(false),
   ipcEnabled: z.boolean().catch(true),
   utxozEnabled: z.boolean().catch(true),
@@ -26,3 +25,10 @@ export const storeJson = FileHelper.json(
   },
   shape,
 )
+
+export function resetChainSync(effects: T.Effects, network?: Network) {
+  return storeJson.merge(effects, {
+    ...(network === undefined ? {} : { network }),
+    fullySynced: false,
+  })
+}
