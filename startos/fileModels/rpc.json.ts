@@ -2,9 +2,7 @@ import { FileHelper, z } from '@start9labs/start-sdk'
 import { sdk } from '../sdk'
 import { NETWORKS } from '../utils'
 
-// The schema Bitcoin Cash Node publishes on its own `public` volume. Field
-// names are part of the contract with dependents (Fulcrum BCH, BCH Explorer,
-// the mining pools), which read every BCH node's rpc/rpc.json the same way.
+// Matches Bitcoin Cash Node’s file format, not its RPC method coverage.
 export const rpcShape = z.looseObject({
   network: z.enum(NETWORKS),
   fullySynced: z.boolean(),

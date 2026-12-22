@@ -35,7 +35,7 @@ verified, tried, and decided belongs in the commit message and the PR body.
 - **Each network keeps its own data directory and hosts file under `/data`.** kth writes its hosts file to the working directory unless told otherwise, which is outside the volume.
 - **`peerInterfaceId`, `rpcInterfaceId` and `sv2InterfaceId` in `startos/utils.ts` are what dependents connect to.** Keep them stable.
 - **`TARGETS := arches` keeps emulated artifacts on the x86 runner.** An `arm` matrix target would compile the x86 binary under emulation on ARM.
-- **`public/rpc/rpc.json` is a contract with dependents.** Fulcrum BCH, BCH Explorer and the pools read `network`, `rpcUser` and `rpcPassword` from it with Bitcoin Cash Node's schema and gate on `knuth-bch >=1.10.0:1`; keep the field names, and keep `store.json` too, which older dependents still read from `main`.
+- **Keep the fields of `public/rpc/rpc.json` stable.** It shares Bitcoin Cash Node's credential schema, not its RPC capabilities. Older dependents still read `store.json` from `main`.
 
 ## Repository conventions
 

@@ -130,7 +130,13 @@ The release notes identify when the user needs **Rebuild Blockchain Database**.
 | Group | Settings |
 |---|---|
 | **Network** | mainnet / testnet3 / testnet4 / scalenet / chipnet / regtest — rewrites peer port, RPC port, `db.directory`, `net.hosts_file` (the peer port, `db.directory` and `net.hosts_file` are also reasserted on every start, because kth tells chipnet from testnet4 only by peer port 48333) |
-| **Node Settings** | db mode (`full` / `blocks` / `pruned`), max size (pruned), connections, latency, verbose log, **JSON-RPC toggle**, **Stratum V2 Template Provider toggle**, **ZeroMQ Notifications toggle**, IPC, UTXOZ, Tor, I2P |
+| **Node Settings** | internal database format and size limit, connections, latency, verbose log, **JSON-RPC toggle**, **Stratum V2 Template Provider toggle**, **ZeroMQ Notifications toggle**, IPC, UTXOZ, Tor, I2P |
+
+`db.db_mode` must match the format stored in each network’s internal database.
+Changing it requires rebuilding any existing database in the old format.
+`db.db_max_size` limits the internal LMDB database, not the block files.
+Block retention is independent: only `db.prune_keep_blocks` controls it, and
+Knuth keeps all blocks by default. Node Settings does not change this setting.
 
 The Stratum V2 toggle (`sv2Enabled` in `store.json`, off by default) makes `main` write
 `sv2.enabled=true`, `sv2.bind=::` and `sv2.port=3335` to `kth.cfg` on every start,
@@ -242,7 +248,7 @@ current connectivity or synchronization.
 |---|---|---|
 | `--init_run` | always | init chain then run |
 | `--network` | from store | v1.3.0 network select |
-| `db.db_mode` | `full` | keeps every block |
+| `db.db_mode` | `full` | default internal database format |
 | `rpc.enabled` | false | opt-in; credentials pre-generated |
 | `rpc.bind` | `::` | kth serves the per-network RPC port to dependent containers itself |
 | `net.hosts_file` | under `/data` | kth defaults to CWD `/` |
@@ -270,7 +276,7 @@ current connectivity or synchronization.
 4. **gRPC not exposed** in this package.
 5. **Tor and I2P routing are outbound-first.** Tor uses the SOCKS5 proxy (`net.proxy` / `net.proxy_randomize`) and inbound onion addresses are not exposed by this package. I2P uses the optional I2Pd package's SAM bridge (`net.i2psam`); knuth rejects a SAM address that is not a numeric IP and port.
 6. **Wallet and Electrum support are compiled in but not exposed as an interface.** `node.wallet_electrum` accepts loopback addresses only; set it in `kth.cfg` for on-host use, not on a pruning node. ZeroMQ notifications are exposed bridge-only (ports 28336/28337), not on the LAN.
-7. **JSON-RPC is kth's own.** Dependents talk to kth directly on the per-network RPC port. Supported clients read the chain by block hash or height, read the mempool, or request block templates (`getblocktemplate`, `getblocktemplatelight`). Knuth has no transaction ID index, so `getrawtransaction` requires a block hash for confirmed transactions, even in Full Indexed mode. Fulcrum and BCH Explorer look those up by ID alone and are not supported. After deleting RPC credentials, Knuth uses its local cookie for internal health checks.
+7. **JSON-RPC is kth's own.** Dependents talk to kth directly on the per-network RPC port. Supported clients read the chain by block hash or height, read the mempool, or request block templates (`getblocktemplate`, `getblocktemplatelight`). Knuth has no transaction ID index, so `getrawtransaction` requires a block hash for confirmed transactions, regardless of database format. Fulcrum and BCH Explorer look those up by ID alone and are not supported. After deleting RPC credentials, Knuth uses its local cookie for internal health checks.
 8. **Database compatibility.** Knuth 1.4.0 and later cannot reuse a 1.3.x UTXO-Z database, and 1.5.0 and later cannot reuse a 1.4.x database (LMDB 1.0). Rebuild before starting them; automatic version builds do not make future database formats compatible.
 
 ---

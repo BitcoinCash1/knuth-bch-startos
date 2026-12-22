@@ -48,7 +48,7 @@ Use the **Interfaces** tab for the RPC endpoint. gRPC is not exposed.
 RPC works for clients that read the chain by block hash or height, read the mempool,
 or request block templates for mining. Knuth has no transaction ID index: to look up a
 confirmed transaction with `getrawtransaction`, the client must pass the block hash as
-well as the transaction ID, even in Full Indexed mode. **Fulcrum and BCH Explorer look
+well as the transaction ID, regardless of database format. **Fulcrum and BCH Explorer look
 up transactions by ID alone, so they cannot use Knuth as their node.** Use Bitcoin Cash
 Node or another supported node for them.
 
@@ -59,9 +59,12 @@ data. Changing the network or the RPC credentials reaches it automatically.
 ## Configuration
 
 - **Network** — mainnet (default), testnet3, testnet4, scalenet, chipnet, regtest. Switches data directory, P2P port, and RPC port; node restarts automatically. Mainnet data is kept separately when you leave and return.
-- **Node Settings** — database mode (`full` / `blocks` / `pruned`), connections, logging, JSON-RPC, Stratum V2 Template Provider, ZeroMQ Notifications, UTXO-Z, IPC, Tor, I2P.
+- **Node Settings** — database format, connections, logging, JSON-RPC, Stratum V2 Template Provider, ZeroMQ Notifications, UTXO-Z, IPC, Tor, I2P.
 
-`full` database mode keeps every block. A pruned node cannot serve old blocks.
+**Database Format** does not remove old blocks, even if you select **Pruned**.
+The size limit applies to the internal database, not to the block files.
+To change the format, stop Knuth first. Run **Rebuild Blockchain Database** for
+an existing network database before using it with the new format.
 
 ## Stratum V2
 

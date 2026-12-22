@@ -3,8 +3,7 @@ import { storeJson } from '../../fileModels/store.json'
 import { sdk } from '../../sdk'
 import { i18n } from '../../i18n'
 
-// Hidden cross-package action (Fulcrum / Explorer / pools). Mirrors BCHN
-// autoconfig: apply only the fields a dependent asks for, leave the rest alone.
+// Unspecified settings must remain unchanged for dependent services.
 export const autoconfig = sdk.Action.withInput(
   'autoconfig',
 
