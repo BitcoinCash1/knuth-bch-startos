@@ -19,13 +19,13 @@ FROM --platform=linux/amd64 ${TOOLCHAIN} AS kth-build
 
 # kth release version WITHOUT the leading "v" (conan wants 1.3.0, not v1.3.0).
 ARG KNUTH_VERSION=1.11.0
-# This is a fork, not a Knuth release: CyberAshven/kth start9/knuth-integration,
-# 4 upstream master commits past v1.11.0 plus 371 commits that upstream has not
-# merged. They come from k-nuth/kth pull requests that are still open; README.md
-# lists them.
-# They include changes to block validation (CHIP-2025-03, #1107-#1110). Re-pin
-# when upstream releases them.
-ARG KNUTH_COMMIT=6c811660e435d88e121a65a9dbbee5e308aaee01
+# This is a fork, not a Knuth release: CyberAshven/kth
+# start9/knuth-integration-no-chip2025, 4 upstream master commits past v1.11.0
+# plus 356 commits that upstream has not merged. They come from k-nuth/kth pull
+# requests that are still open; README.md lists them.
+# The CHIP-2025-03 changes to block validation, parking and pruning
+# (#1107-#1110) are left out until upstream merges them.
+ARG KNUTH_COMMIT=8f6038c7f889c26f1b6fefabe3728fa8b3f106bb
 ARG CURRENCY=BCH
 # Compile jobs; unset uses every CPU. Local builds cap it through the
 # KTH_BUILD_JOBS environment variable (see buildArgs in the manifest).

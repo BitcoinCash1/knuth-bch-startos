@@ -127,10 +127,10 @@ on a pruned node). It is not exposed as a StartOS interface.
   signature validation.
 - JSON-RPC is served by Knuth itself, with no proxy.
 - **This node runs code that is not in a Knuth release.** It is built from the
-  [CyberAshven/kth](https://github.com/CyberAshven/kth/tree/start9/knuth-integration)
+  [CyberAshven/kth](https://github.com/CyberAshven/kth/tree/start9/knuth-integration-no-chip2025)
   fork: Knuth 1.11.0 plus pull requests that Knuth has not merged. They add the I2P,
-  ZeroMQ, wallet and larger Stratum V2 features, and they change block validation for
-  the CHIP-2025-03 one-minute-block upgrade, which has no activation date on mainnet.
+  ZeroMQ, wallet and larger Stratum V2 features. The open pull requests that change
+  block validation for the CHIP-2025-03 one-minute-block upgrade are left out.
   The node still reports version 1.11.0.
 - Wallet/Electrum support is loopback-only inside the container; I2P requires the
   I2Pd package, and ZeroMQ is bridge-only for other services on this server.
